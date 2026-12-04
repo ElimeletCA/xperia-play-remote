@@ -27,6 +27,9 @@ public final class ServerActivity extends ListActivity {
     private SunshineClient activeServer;
     private SunshineClient.Entry activeApp;
     private int reconnects;
+    private PlayerSupervisor playerSupervisor;
+    private boolean visible;
+
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         setTitle("Sunshine servers");
@@ -48,6 +51,24 @@ public final class ServerActivity extends ListActivity {
         rows.add("Add server by IPv4 address");
         rows.add("Settings");
         for (String address : addresses) rows.add(servers.get(address) + "  ·  " + address);
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        visible = true;
+    }
+
+    @Override protected void onPause() {
+        visible = false;
+        super.onPause();
+    }
+
+    @Override public boolean onKeyUp(int keyCode, android.view.KeyEvent event) {
+        if (keyCode == android.view.KeyEvent.KEYCODE_MENU && !busy) {
+            settings();
+            return true;
+        }
+        return super.onKeyUp(keyCode, event);
     }
 
     @Override protected void onListItemClick(ListView list, View view, int position, long id) {
@@ -113,7 +134,7 @@ public final class ServerActivity extends ListActivity {
     }
 
     private void settings() {
-        final boolean inverted = getPreferences(MODE_PRIVATE).getBoolean("invertLeftY", false);
+        final boolean inverted = invertLeftY(this);
         new AlertDialog.Builder(this).setTitle("Settings")
             .setItems(new String[] {"Video profile", "Left pad Y: " + (inverted ? "Inverted" : "Normal"), "Slider"},
                 new android.content.DialogInterface.OnClickListener() {
@@ -150,6 +171,11 @@ public final class ServerActivity extends ListActivity {
                         dialog.dismiss();
                     }
                 }).setNegativeButton("Back", null).show();
+    }
+
+    static boolean invertLeftY(android.content.Context context) {
+        return context.getSharedPreferences(ServerActivity.class.getSimpleName(), MODE_PRIVATE)
+            .getBoolean("invertLeftY", false);
     }
 
     private boolean isStable() { return getPreferences(MODE_PRIVATE).getBoolean("stable", false); }
@@ -270,13 +296,33 @@ public final class ServerActivity extends ListActivity {
     }
 
     private void launch(final SunshineClient client, final SunshineClient.Entry app) {
-        final boolean stable = isStable();
-        final boolean invertLeftY = getPreferences(MODE_PRIVATE).getBoolean("invertLeftY", false);
+        launch(client, app, false);
+    }
+
+    private void launch(final SunshineClient client, final SunshineClient.Entry app, final boolean recovering) {
+        final boolean isolated = recovering || !isStable();
+        if (playerSupervisor != null && playerSupervisor.busy()) return;
+        if (isolated && !recovering) playerSupervisor = createPlayerSupervisor(client, app);
+        final boolean stable = !isolated && isStable();
+        final boolean invertLeftY = invertLeftY(this);
         network(new NetworkAction() {
             @Override public void run() throws Exception {
-                final JSONObject setup = client.launch(app, stable).put("invert_left_y", invertLeftY);
+                final JSONObject setup;
+                try {
+                    setup = client.launch(app, stable, recovering).put("invert_left_y", invertLeftY);
+                } catch (final SunshineClient.ActiveAppException error) {
+                    display(new Runnable() {
+                        @Override public void run() { confirmAppSwitch(client, app, error.appId); }
+                    });
+                    return;
+                }
+                if (isolated && !stable) setup.put("bounded_recovery", true).put("skip_stale_output", true);
                 display(new Runnable() {
                     @Override public void run() {
+                        if (isolated) {
+                            if (!playerSupervisor.start(setup)) reportPlayerFailure();
+                            return;
+                        }
                         String token = RemoteActivity.queueLocalSession(setup);
                         Intent intent = new Intent(ServerActivity.this, RemoteActivity.class);
                         intent.setAction("org.xperialegacy.remote.LOCAL_SESSION");
@@ -291,9 +337,54 @@ public final class ServerActivity extends ListActivity {
         });
     }
 
+    private void confirmAppSwitch(final SunshineClient client, final SunshineClient.Entry app, final String activeId) {
+        new AlertDialog.Builder(this).setTitle("Sunshine has an open application")
+            .setMessage("End the active application on the PC and open " + app.title + "? Any unsaved progress in the current application may be lost.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("End and open", new android.content.DialogInterface.OnClickListener() {
+                @Override public void onClick(android.content.DialogInterface dialog, int button) {
+                    network(new NetworkAction() {
+                        @Override public void run() throws Exception {
+                            client.quitActiveApp(activeId);
+                            display(new Runnable() {
+                                @Override public void run() { launch(client, app); }
+                            });
+                        }
+                    });
+                }
+            }).show();
+    }
+
+    private PlayerSupervisor createPlayerSupervisor(final SunshineClient client, final SunshineClient.Entry app) {
+        return new PlayerSupervisor(this, new PlayerSupervisor.Listener() {
+            @Override public void retry() { launch(client, app, true); }
+            @Override public void gameQuitRequested() { quitAndShowLibrary(client, app); }
+            @Override public void ended(boolean recoveryFailed) {
+                if (recoveryFailed) reportPlayerFailure();
+            }
+        });
+    }
+
+    private void reportPlayerFailure() {
+        if (!closed && visible) new AlertDialog.Builder(this)
+            .setMessage("The isolated player did not recover. Return to the selector to review the session.")
+            .setPositiveButton("OK", null).show();
+    }
+
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        if (request != 1 || result != RESULT_FIRST_USER || activeServer == null || closed) return;
+        if (request >= PlayerSupervisor.FIRST_REQUEST && playerSupervisor != null) {
+            playerSupervisor.activityEnded(request, result);
+            return;
+        }
+        if (request != 1 || activeServer == null || activeApp == null || closed) return;
+        if (result == RemoteActivity.RESULT_QUIT_APPLICATION) {
+            final SunshineClient server = activeServer;
+            final SunshineClient.Entry app = activeApp;
+            quitAndShowLibrary(server, app);
+            return;
+        }
+        if (result != RESULT_FIRST_USER) return;
         if (reconnects < 2) {
             reconnects++;
             launch(activeServer, activeApp);
@@ -301,6 +392,15 @@ public final class ServerActivity extends ListActivity {
             new AlertDialog.Builder(this).setMessage("The stream disconnected. Select the game to try again.")
                 .setPositiveButton("OK", null).show();
         }
+    }
+
+    private void quitAndShowLibrary(final SunshineClient server, final SunshineClient.Entry app) {
+        network(new NetworkAction() {
+            @Override public void run() throws Exception {
+                server.quitActiveApp(app.id);
+                showLibrary(server);
+            }
+        });
     }
 
     private void editAddress() {
@@ -348,6 +448,7 @@ public final class ServerActivity extends ListActivity {
 
     @Override protected void onDestroy() {
         closed = true;
+        if (playerSupervisor != null) playerSupervisor.dispose();
         if (worker != null) worker.interrupt();
         super.onDestroy();
     }

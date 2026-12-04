@@ -10,6 +10,12 @@
             android:exported="true">
             <meta-data android:name="android.app.lib_name" android:value="xperiapads" />
         </activity>
+        <activity android:name=".IsolatedPlayerActivity" android:screenOrientation="landscape"
+            android:configChanges="keyboard|keyboardHidden|orientation" android:process=":player"
+            android:exported="false">
+            <meta-data android:name="android.app.lib_name" android:value="xperiapads" />
+        </activity>
+        <service android:name=".PlayerEndpoint" android:process=":player" android:exported="false" />
         <activity android:name=".ServerActivity" android:screenOrientation="landscape"
             android:configChanges="keyboard|keyboardHidden|orientation"
             android:theme="@android:style/Theme.Black" android:exported="true">

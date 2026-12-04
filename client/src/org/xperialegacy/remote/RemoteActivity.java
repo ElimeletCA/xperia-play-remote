@@ -25,14 +25,34 @@ import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 
-public final class RemoteActivity extends NativeActivity implements SurfaceHolder.Callback {
+public class RemoteActivity extends NativeActivity implements SurfaceHolder.Callback {
     private native long probeOmx();
     private native int openSunshine(String host, String version, String gfe, String rtsp, byte[] key, byte[] iv,
         int bitrate, int width, int height, int slices);
     private native void closeSunshine();
     private native void requestSunshineStop();
     private native void sunshinePad(int buttons, int lt, int rt, int lx, int ly, int rx, int ry);
+    static final int RESULT_QUIT_APPLICATION = RESULT_FIRST_USER + 1;
+    private native void sunshineMouseMove(int dx, int dy);
+    private native void sunshineMouseButton(int button, boolean pressed);
+    private boolean quitApplication;
+    private boolean mouseMode;
+    private int mouseDirections;
+    private int mouseButtons;
+    private int mouseTicks;
+    private final Handler mouseClock = new Handler();
+    private final Runnable mouseMotion = new Runnable() {
+        @Override public void run() {
+            if (!mouseMode || mouseDirections == 0) return;
+            int speed = Math.min(16, 3 + mouseTicks++ / 3);
+            int x = ((mouseDirections & 8) != 0 ? speed : 0) - ((mouseDirections & 4) != 0 ? speed : 0);
+            int y = ((mouseDirections & 2) != 0 ? speed : 0) - ((mouseDirections & 1) != 0 ? speed : 0);
+            if (x != 0 || y != 0) sunshineMouseMove(x, y);
+            mouseClock.postDelayed(this, 40);
+        }
+    };
     private JSONObject sunshine;
+    private boolean invertLeftYAxis;
     private static JSONObject pendingLocalSession;
     private static String pendingSessionToken;
     private boolean localSession;
@@ -54,7 +74,7 @@ public final class RemoteActivity extends NativeActivity implements SurfaceHolde
         return setup;
     }
 
-    private void acceptLocalSunshine(Intent intent) {
+    protected void acceptLocalSunshine(Intent intent) {
         if (!"org.xperialegacy.remote.LOCAL_SESSION".equals(intent.getAction())) return;
         JSONObject setup = takeLocalSession(intent.getStringExtra("session_token"));
         intent.removeExtra("session_token");
@@ -64,8 +84,14 @@ public final class RemoteActivity extends NativeActivity implements SurfaceHolde
         }
     }
 
+    protected final void startIsolatedSunshineSession(JSONObject setup) {
+        localSession = true;
+        startSunshineSession(setup);
+    }
+
     private void startSunshineSession(JSONObject setup) {
         sunshine = setup;
+        invertLeftYAxis = setup.has("invert_left_y") ? setup.optBoolean("invert_left_y") : ServerActivity.invertLeftY(this);
         directSource = "sunshine://session";
         directWidth = setup.optInt("width", 640);
         directHeight = setup.optInt("height", 360);
@@ -90,18 +116,19 @@ public final class RemoteActivity extends NativeActivity implements SurfaceHolde
             throw new IllegalStateException("AudioTrack no inicializado");
     }
 
-    private int writeSunshinePcm(short[] samples) {
+    protected final int writeSunshinePcm(short[] samples) {
         if (sunshineAudio.getPlayState() != android.media.AudioTrack.PLAYSTATE_PLAYING)
             sunshineAudio.play();
         return sunshineAudio.write(samples, 0, samples.length);
     }
     private int remoteButtons;
+    private int sliderNavigation;
     private int leftId=-1, rightId=-1, lx, ly, rx, ry;
 
     private native int probeMoonlight();
     private native int directOmx(android.view.Surface surface, String url, int width, int height, int fps,
         int frames, int renderMode, boolean decodeOrder, String capture, boolean paced, boolean minimumBuffers,
-        int credits);
+        int credits, boolean skipStaleOutput, boolean boundedRecovery);
     private Thread directWorker;
     private String directSource;
     private int directWidth, directHeight, directFps, directFrames, directRenderMode;
@@ -144,6 +171,7 @@ public final class RemoteActivity extends NativeActivity implements SurfaceHolde
 
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
+        sliderNavigation = getResources().getConfiguration().navigationHidden;
         // Keep NativeActivity's input queue and let the Java SurfaceView own video.
         getWindow().takeSurface(null);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -413,7 +441,7 @@ public final class RemoteActivity extends NativeActivity implements SurfaceHolde
                         capturePath=capture.getAbsolutePath();
                         trace("capture_file="+capture.getName());
                     }
-                    final int decoded = directOmx(target,source,w,h,fps,frames,mode,decodeOrder,capturePath,paced,minimumBuffers,credits);
+                    final int decoded = directOmx(target,source,w,h,fps,frames,mode,decodeOrder,capturePath,paced,minimumBuffers,credits,session && setup.optBoolean("skip_stale_output"), session && setup.optBoolean("bounded_recovery"));
                     trace("direct exit=" + decoded);
                     runOnUiThread(new Runnable() {
                         public void run() {
@@ -436,7 +464,7 @@ public final class RemoteActivity extends NativeActivity implements SurfaceHolde
                         @Override public void run() {
                             if (isFinishing()) return;
                             boolean retry = extended && !extendedStopRequested;
-                            setResult(retry ? RESULT_FIRST_USER : RESULT_OK);
+                            setResult(quitApplication ? RESULT_QUIT_APPLICATION : retry ? RESULT_FIRST_USER : RESULT_OK);
                             finish();
                         }
                     });
@@ -445,6 +473,15 @@ public final class RemoteActivity extends NativeActivity implements SurfaceHolde
         }, "xperia-direct-omx");
         directWorker.start();
     }
+
+    public final void reportFrameReleased() { onFrameReleased(); }
+    protected void onFrameReleased() { }
+    protected final void sendNeutralController() {
+        remoteButtons = lx = ly = rx = ry = 0;
+        sendSunshinePad();
+    }
+    protected void onIsolatedCancel() { }
+    protected void onPhysicalBack() { }
 
     private void release() {
         running = false;
@@ -455,14 +492,28 @@ public final class RemoteActivity extends NativeActivity implements SurfaceHolde
         }
     }
 
-    private void stopExtendedSession() {
+    protected final void stopExtendedSession() {
         if ((extendedSession || localSession) && directWorker != null && directWorker.isAlive()) {
             extendedStopRequested = true;
             try { requestSunshineStop(); } catch (UnsatisfiedLinkError ignored) { }
         }
     }
 
+    @Override public void onConfigurationChanged(android.content.res.Configuration config) {
+        super.onConfigurationChanged(config);
+        if (config.navigationHidden == sliderNavigation) return;
+        sliderNavigation = config.navigationHidden;
+        if (sunshine != null && directWorker != null && directWorker.isAlive()) {
+            leftId = rightId = -1;
+            releaseMouse();
+            remoteButtons = lx = ly = rx = ry = 0;
+            sendSunshinePad();
+            trace("slider_navigation=" + sliderNavigation + " controller_neutral");
+        }
+    }
+
     @Override protected void onPause() {
+        releaseMouse();
         stopExtendedSession();
         super.onPause();
         release();
@@ -490,19 +541,60 @@ public final class RemoteActivity extends NativeActivity implements SurfaceHolde
         return handleKey(key,scan,action,0);
     }
 
+    private void releaseMouse() {
+        mouseDirections = 0;
+        mouseTicks = 0;
+        mouseClock.removeCallbacks(mouseMotion);
+        if ((mouseButtons & 1) != 0) sunshineMouseButton(1, false);
+        if ((mouseButtons & 2) != 0) sunshineMouseButton(3, false);
+        mouseButtons = 0;
+    }
+
+    private void mouseKey(int key, int scan, boolean down) {
+        int bit = controllerBit(key, scan);
+        if (bit != 0 && bit <= 8) {
+            int previous = mouseDirections;
+            if (down) mouseDirections |= bit;
+            else mouseDirections &= ~bit;
+            if (previous == 0 && mouseDirections != 0) mouseMotion.run();
+            if (mouseDirections == 0) {
+                mouseClock.removeCallbacks(mouseMotion);
+                mouseTicks = 0;
+            }
+        } else if (bit == 0x1000 || bit == 0x2000) {
+            int click = bit == 0x1000 ? 1 : 2;
+            if (((mouseButtons & click) != 0) == down) return;
+            if (down) mouseButtons |= click;
+            else mouseButtons &= ~click;
+            sunshineMouseButton(click == 1 ? 1 : 3, down);
+        }
+    }
+
     private void showLocalPause() {
         if (localPause != null && localPause.isShowing()) return;
+        releaseMouse();
+        leftId = rightId = -1;
         remoteButtons = lx = ly = rx = ry = 0;
         sendSunshinePad();
-        localPause = new android.app.AlertDialog.Builder(this).setTitle("Streaming controls")
-            .setItems(new String[] {"Continue streaming", "Disconnect"}, new android.content.DialogInterface.OnClickListener() {
-                @Override public void onClick(android.content.DialogInterface dialog, int choice) {
-                    if (choice == 1) {
-                        stopExtendedSession();
-                        finish();
+        localPause = new android.app.AlertDialog.Builder(this).setTitle("Xperia Remote")
+            .setItems(new String[] {"Continue streaming", mouseMode ? "Use gamepad" : "Use mouse",
+                "End Sunshine session and open library", "Disconnect and keep game open"},
+                new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface dialog, int choice) {
+                        if (choice == 1) {
+                            mouseMode = !mouseMode;
+                            android.widget.Toast.makeText(RemoteActivity.this, mouseMode
+                                ? "Mouse: D-pad to move, Cross and Circle to click" : "Gamepad active",
+                                android.widget.Toast.LENGTH_SHORT).show();
+                        } else if (choice == 2) {
+                            confirmQuitApplication();
+                        } else if (choice == 3) {
+                            onIsolatedCancel();
+                            stopExtendedSession();
+                            if (!(RemoteActivity.this instanceof IsolatedPlayerActivity)) finish();
+                        }
                     }
-                }
-            }).create();
+                }).create();
         localPause.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
             @Override public void onDismiss(android.content.DialogInterface dialog) {
                 localBackHeld = false;
@@ -512,9 +604,26 @@ public final class RemoteActivity extends NativeActivity implements SurfaceHolde
         localPause.show();
     }
 
+    private void confirmQuitApplication() {
+        new android.app.AlertDialog.Builder(this).setTitle("End the Sunshine application session?")
+            .setMessage("Save your progress first. Games launched by detached shortcuts may stay open on the PC.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Close application", new android.content.DialogInterface.OnClickListener() {
+                @Override public void onClick(android.content.DialogInterface dialog, int choice) {
+                    quitApplication = true;
+                    stopExtendedSession();
+                }
+            }).show();
+    }
+
     private boolean handleKey(int key, int scan, int action, int repeat) {
         if (localSession && sunshine != null && directWorker != null && directWorker.isAlive()) {
+            if (key == KeyEvent.KEYCODE_MENU || scan == 139) {
+                if (action == KeyEvent.ACTION_UP) showLocalPause();
+                return true;
+            }
             if (key == KeyEvent.KEYCODE_BACK && scan != 305) {
+                onPhysicalBack();
                 localBackHeld = action == KeyEvent.ACTION_DOWN;
                 return true;
             }
@@ -532,6 +641,10 @@ public final class RemoteActivity extends NativeActivity implements SurfaceHolde
             return true;
         }
         if (sunshine != null && directWorker != null && directWorker.isAlive()) {
+            if (mouseMode) {
+                mouseKey(key, scan, action == KeyEvent.ACTION_DOWN);
+                return true;
+            }
             int bit = controllerBit(key, scan);
             if (bit != 0) {
                 int previous = remoteButtons;
@@ -606,7 +719,7 @@ public final class RemoteActivity extends NativeActivity implements SurfaceHolde
 
     private int leftStickY(float y) {
         int value = axis(360 - y, 0, 360);
-        return sunshine != null && sunshine.optBoolean("invert_left_y") ? -value : value;
+        return sunshine != null && invertLeftYAxis ? -value : value;
     }
 
     private int axis(float value, float min, float max) {
@@ -641,6 +754,7 @@ public final class RemoteActivity extends NativeActivity implements SurfaceHolde
             return super.dispatchTouchEvent(event);
         }
         if (sunshine != null && directWorker != null && directWorker.isAlive()) {
+            if (mouseMode) return true;
             lx=ly=rx=ry=0;
             int action=event.getAction() & MotionEvent.ACTION_MASK;
             int removed=action == MotionEvent.ACTION_POINTER_UP ? event.getActionIndex() : -1;

@@ -34,12 +34,19 @@ final class SunshineClient {
         @Override public String toString() { return title; }
     }
 
+    static final class ActiveAppException extends IOException {
+        final String appId;
+        ActiveAppException(String appId) {
+            super("Sunshine still has another application open");
+            this.appId = appId;
+        }
+    }
+
     private final String ip;
     private final SunshineIdentity identity;
     private final SharedPreferences pins;
     private byte[] pin;
     private int tlsPort = 47984;
-
     SunshineClient(Context context, String ip) throws Exception {
         this.ip = SunshineDirectory.privateAddress(ip);
         identity = SunshineIdentity.load(context);
@@ -157,11 +164,26 @@ final class SunshineClient {
         return info;
     }
 
+    void quitActiveApp(String expected) throws Exception {
+        String current = value(authenticatedInfo(), "currentgame", "0");
+        if ("0".equals(current)) return;
+        if (!expected.equals(current)) throw new ActiveAppException(current);
+        request("cancel", pin, 8000);
+        if (!"0".equals(value(authenticatedInfo(), "currentgame", "0"))) {
+            throw new IOException("Sunshine still reports an active application");
+        }
+    }
+
     JSONObject launch(Entry app, boolean stable) throws Exception {
+        return launch(app, stable, false);
+    }
+
+    JSONObject launch(Entry app, boolean stable, boolean resumeOnly) throws Exception {
         Map<String, String> info = authenticatedInfo();
         String running = value(info, "currentgame", "0");
         String endpoint = running.equals(app.id) ? "resume" : "launch";
-        if (!"0".equals(running) && !"resume".equals(endpoint)) throw new IOException("Exit the active app in Sunshine first");
+        if (resumeOnly && !"resume".equals(endpoint)) throw new IOException("The original game is no longer active");
+        if (!"0".equals(running) && !"resume".equals(endpoint)) throw new ActiveAppException(running);
         byte[] key = SunshineIdentity.random(16);
         byte[] iv = Arrays.copyOf(SunshineIdentity.random(4), 16);
         Map<String, String> reply = fields(request(endpoint, pin, 8000,

@@ -7,6 +7,7 @@
 #include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
+#include "credit_recovery.h"
 
 static int64_t nowUs();
 
@@ -28,6 +29,7 @@ public:
         memset(frames, 0, sizeof(frames));
         memset(pending, 0, sizeof(pending));
         memset(outputBuffers, 0, sizeof(outputBuffers));
+        memset(&progress, 0, sizeof(progress));
     }
     ~Trace() { pthread_mutex_destroy(&lock); }
     Frame *byPts(int64_t pts) {
@@ -62,6 +64,9 @@ public:
     }
     void record(int64_t pts, int64_t Frame::*field, int64_t t) {
         pthread_mutex_lock(&lock);
+        if (field==&Frame::output) progress.read=t;
+        if (field==&Frame::rendered) progress.rendered=t;
+        if (field==&Frame::released) progress.released=t;
         Frame *f = byPts(pts);
         if (f) {
             if (field==&Frame::output && !f->output && f->fillDone && outputDepth) --outputDepth;
@@ -84,6 +89,7 @@ public:
         pthread_mutex_lock(&lock);
         if (msg.type == omx_message::EMPTY_BUFFER_DONE) {
             ++inputCallbacks;
+            progress.ebd=t;
             bool matched=false;
             for (unsigned i=0;i<64;++i) if (pending[i].id == msg.u.buffer_data.buffer) {
                 Frame *f=byPts(pending[i].pts);
@@ -94,6 +100,7 @@ public:
             if (!matched) ++unknownInput;
         } else if (msg.type == omx_message::FILL_BUFFER_DONE && msg.u.extended_buffer_data.range_length) {
             ++outputCallbacks;
+            progress.fbd=t;
             Frame *f=byPts(msg.u.extended_buffer_data.timestamp);
             if (!f || !f->empty) ++unknownOutput;
             else if (f->fillDone) ++repeatedOutput;
@@ -111,12 +118,29 @@ public:
         }
         pthread_mutex_unlock(&lock);
     }
+    PipelineProgress snapshot() {
+        pthread_mutex_lock(&lock);
+        PipelineProgress result=progress;
+        result.ready=outputDepth;
+        pthread_mutex_unlock(&lock);
+        return result;
+    }
+
+    bool hasNewerReadyFrame(int64_t pts, int64_t now, int64_t minimumWait) {
+        pthread_mutex_lock(&lock);
+        Frame *f=byPts(pts);
+        // The current frame is still included because this runs before output dequeue is recorded.
+        bool stale=f && f->fillDone && now-f->fillDone>minimumWait && outputDepth>=2;
+        pthread_mutex_unlock(&lock);
+        return stale;
+    }
+
     void refilling(IOMX::buffer_id id) {
         if (!live) return;
         pthread_mutex_lock(&lock);
         for (unsigned i=0;i<64;++i) if (outputBuffers[i].id==id) {
             Frame *f=byPts(outputBuffers[i].pts);
-            if (f && !f->refill) f->refill=nowUs();
+            if (f && !f->refill) f->refill=progress.refill=nowUs();
             outputBuffers[i].id=NULL;
             break;
         }
@@ -211,6 +235,7 @@ private:
     unsigned outputDepth,unknownOutput,repeatedOutput,unknownInput,ptsAdjustments;
     int64_t windowStart;
     int lastQueued;
+    PipelineProgress progress;
 };
 
 class Observer : public BnOMXObserver {
@@ -227,18 +252,20 @@ private:
 
 class Tap : public BnOMX {
 public:
-    Tap(const sp<IOMX>& real,const sp<Trace>& trace,bool decodeOrder,bool minimumBuffers,unsigned credits)
+    Tap(const sp<IOMX>& real,const sp<Trace>& trace,bool decodeOrder,bool minimumBuffers,unsigned credits,bool boundedRecovery,void (*finishInput)())
         : target(real), log(trace), ports(0), decodeOrder(decodeOrder), minimumBuffers(minimumBuffers),
-          decoder(0), limit(credits), inFlight(0), used(0), peakPending(0), peakInFlight(0), bypass(false) {
+          decoder(0), limit(credits), experimentalRecovery(boundedRecovery && credits==4 && finishInput), endInput(finishInput), inFlight(0), used(0), peakPending(0), peakInFlight(0), bypass(false) {
         pthread_mutex_init(&inputLock,NULL);
         watchdogRunning=false;
         watchdogStop=false;
         retiredWithoutOutput=0;
         noProgressSince=0;
         timedFallback=false;
+        lastDecision=CreditRecovery::Wait;
+        recoveryExpired=false;
         if (limit) {
             watchdogRunning=pthread_create(&watchdog,NULL,watchInput,this)==0;
-            if (!watchdogRunning) bypass=true;
+            if (!watchdogRunning && !experimentalRecovery) bypass=true;
         }
     }
     ~Tap() {
@@ -375,6 +402,13 @@ public:
         pthread_join(watchdog,NULL);
         watchdogRunning=false;
     }
+    bool expired() {
+        if (!experimentalRecovery) return false;
+        pthread_mutex_lock(&inputLock);
+        bool expired=recoveryExpired;
+        pthread_mutex_unlock(&inputLock);
+        return expired;
+    }
     void reportCredits() {
         pthread_mutex_lock(&inputLock);
         if (limit) __android_log_print(ANDROID_LOG_INFO,"XperiaOMX",
@@ -400,6 +434,7 @@ private:
     status_t sendInput(const Input& input) {
         if (isPicture(input)) {
             if (limit && !bypass) {
+                if (experimentalRecovery && !inFlight) noProgressSince=nowUs();
                 outstanding[inFlight++]=input.pts;
                 if (inFlight>peakInFlight) peakInFlight=inFlight;
             }
@@ -426,7 +461,18 @@ private:
                 pthread_mutex_unlock(&self->inputLock);
                 return NULL;
             }
-            if (!self->bypass && self->used && nowUs()-self->noProgressSince>450000) {
+            const bool waiting=self->used ||
+                (self->experimentalRecovery && self->inFlight>=self->limit);
+            if (!self->bypass && waiting && nowUs()-self->noProgressSince>450000) {
+                if (self->experimentalRecovery) {
+                    bool expired=self->recoverInput();
+                    pthread_mutex_unlock(&self->inputLock);
+                    if (expired) {
+                        self->endInput();
+                        return NULL;
+                    }
+                    continue;
+                }
                 self->bypass=true;
                 self->timedFallback=true;
                 __android_log_print(ANDROID_LOG_WARN,"XperiaOMX","input_credit_timeout limit=%u",self->limit);
@@ -435,6 +481,32 @@ private:
             pthread_mutex_unlock(&self->inputLock);
         }
     }
+    bool recoverInput() {
+        const int64_t now=nowUs();
+        const PipelineProgress progress=log->snapshot();
+        const CreditRecovery::Decision decision=recovery.poll(now,noProgressSince,progress,inFlight,used!=0);
+        if (decision==CreditRecovery::Wait) return false;
+        if (decision!=lastDecision || decision==CreditRecovery::GrantOne) {
+            __android_log_print(ANDROID_LOG_INFO,"XperiaOMX",
+                "bounded_recovery us=%lld deferred_age=%lld decision=%d in_flight=%u ready=%u ebd_age=%lld fbd_age=%lld read_age=%lld render_age=%lld release_age=%lld refill_age=%lld",
+                (long long)now,(long long)(now-noProgressSince),decision,inFlight,progress.ready,(long long)(now-progress.ebd),(long long)(now-progress.fbd),
+                (long long)(now-progress.read),(long long)(now-progress.rendered),
+                (long long)(now-progress.released),(long long)(now-progress.refill));
+        }
+        lastDecision=decision;
+        if (decision==CreditRecovery::Exhausted) {
+            recoveryExpired=true;
+            return true;
+        }
+        if (decision!=CreditRecovery::GrantOne) return false;
+        status_t status=sendInput(deferred[0]);
+        --used;
+        memmove(deferred,deferred+1,used*sizeof(Input));
+        __android_log_print(ANDROID_LOG_INFO,"XperiaOMX",
+            "bounded_etb us=%lld status=%d in_flight=%u peak=%u",(long long)nowUs(),status,inFlight,peakInFlight);
+        return false;
+    }
+
     sp<IOMX> target;
     sp<Trace> log;
     unsigned ports;
@@ -442,6 +514,11 @@ private:
     const bool minimumBuffers;
     node_id decoder;
     const unsigned limit;
+    const bool experimentalRecovery;
+    void (*const endInput)();
+    bool recoveryExpired;
+    CreditRecovery recovery;
+    CreditRecovery::Decision lastDecision;
     unsigned inFlight,used,peakPending,peakInFlight;
     bool bypass;
     pthread_mutex_t inputLock;

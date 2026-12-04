@@ -318,9 +318,9 @@ private:
 };
 
 extern "C" JNIEXPORT jint JNICALL
-Java_org_xperialegacy_remote_RemoteActivity_directOmx(JNIEnv* env, jobject,
+Java_org_xperialegacy_remote_RemoteActivity_directOmx(JNIEnv* env, jobject activity,
         jobject surfaceObject, jstring uri, jint width, jint height, jint fps, jint frames, jint renderMode,
-        jboolean decodeOrder, jstring capturePath, jboolean paced, jboolean minimumBuffers,jint credits) {
+        jboolean decodeOrder, jstring capturePath, jboolean paced, jboolean minimumBuffers,jint credits,jboolean skipStaleOutput, jboolean boundedRecovery) {
     if (width <= 0 || height <= 0 || (fps != 30 && fps != 60) || frames < 0 ||
         (frames > 1800 && frames != 9000 && frames != 27000 && frames != 54000))
         return BAD_VALUE;
@@ -333,6 +333,7 @@ Java_org_xperialegacy_remote_RemoteActivity_directOmx(JNIEnv* env, jobject,
     void* moonLib=moon ? dlopen("libxperiamoonlight.so",0) : NULL;
     ReceiveUnit receive=moonLib ? (ReceiveUnit)dlsym(moonLib,"xperiaReceiveUnit") : NULL;
     FinishInput finish=moonLib ? (FinishInput)dlsym(moonLib,"xperiaFinishInput") : NULL;
+    FinishInput abortInput=moonLib && boundedRecovery ? (FinishInput)dlsym(moonLib,"xperiaAbortInput") : NULL;
     FILE* file = moon ? NULL : openStream(path);
     env->ReleaseStringUTFChars(uri, path);
     if (!file && !receive) { if (moonLib) dlclose(moonLib); RECORD("open failed errno=%d", errno); return ERROR_IO; }
@@ -353,7 +354,7 @@ Java_org_xperialegacy_remote_RemoteActivity_directOmx(JNIEnv* env, jobject,
     status_t result = client.connect();
     if (result != OK) { if (file) fclose(file); if (moonLib) dlclose(moonLib); return result; }
     sp<xperia::Tap> tap = new xperia::Tap(client.interface(),trace,decodeOrder,minimumBuffers,
-                                        decodeOrder && renderMode==0 && credits>=4 && credits<=12 ? credits : 0);
+                                        decodeOrder && renderMode==0 && credits>=4 && credits<=12 ? credits : 0,boundedRecovery,abortInput);
     sp<MediaSource> codec = OMXCodec::Create(tap, source->getFormat(),
             false, source, "OMX.qcom.video.decoder.avc", 0);
     if (codec == NULL) { client.disconnect(); if (file) fclose(file); if (moonLib) dlclose(moonLib); RECORD("create failed"); return NO_INIT; }
@@ -366,12 +367,18 @@ Java_org_xperialegacy_remote_RemoteActivity_directOmx(JNIEnv* env, jobject,
     int decoded=0, queued=0, returned=0, skipped=0, renderFailures=0, measured=0;
     int64_t total=0, worst=0, renderTotal=0, lastPts=-1, firstOutput=0;
     int64_t liveLatencies[1800], firstDelivery=0, lastDelivery=0;
-    unsigned liveSamples=0;
+    unsigned liveSamples=0, staleDrops=0, consecutiveStaleDrops=0;
     int64_t nextStageUs=3000000;
     int nextReport=receive ? 3*fps : fps;
     LatestRenderer worker(trace,renderMode==3);
     const bool asyncRender=(renderMode==2 || renderMode==3) && worker.start();
-    while (result == OK && (frames==0 || decoded < frames)) {
+    jmethodID progressMethod=NULL;
+    if (boundedRecovery) {
+        jclass cls=env->GetObjectClass(activity);
+        progressMethod=env->GetMethodID(cls,"reportFrameReleased","()V");
+        env->DeleteLocalRef(cls);
+    }
+    while (result == OK && (frames==0 || decoded < frames) && !tap->expired()) {
         MediaBuffer* buffer = NULL;
         result = codec->read(&buffer);
         if (result == INFO_FORMAT_CHANGED || (result == OK && renderer == NULL && !renderFailures && renderMode != 1)) {
@@ -412,6 +419,13 @@ Java_org_xperialegacy_remote_RemoteActivity_directOmx(JNIEnv* env, jobject,
             const int64_t instant=nowUs();
             if (!firstOutput) firstOutput=instant;
             buffer->meta_data()->findInt64(kKeyTime, &pts);
+            // The output is already decoded. Skipping presentation does not remove an H.264 reference.
+            bool skipPresentation=skipStaleOutput && receive && renderMode==0 && renderer!=NULL &&
+                pts>=0 && consecutiveStaleDrops<2 && trace->hasNewerReadyFrame(pts,instant,100000);
+            if (skipPresentation) {
+                ++staleDrops;
+                ++consecutiveStaleDrops;
+            } else consecutiveStaleDrops=0;
             if (pts >= 0) { lastPts=pts; trace->record(pts, &xperia::Frame::output, instant); }
             int64_t at = pts < 0 ? 0 : source->submittedAt(pts);
             if (at && instant >= at) {
@@ -420,7 +434,7 @@ Java_org_xperialegacy_remote_RemoteActivity_directOmx(JNIEnv* env, jobject,
                 if (elapsed>worst) worst=elapsed;
             }
             void* id = NULL;
-            if (renderer != NULL && buffer->meta_data()->findPointer(kKeyBufferID, &id)) {
+            if (!skipPresentation && renderer != NULL && buffer->meta_data()->findPointer(kKeyBufferID, &id)) {
                 if (asyncRender) {
                     worker.offer(buffer,renderer,id,pts);
                     ++returned;
@@ -430,7 +444,10 @@ Java_org_xperialegacy_remote_RemoteActivity_directOmx(JNIEnv* env, jobject,
                 trace->record(pts,&xperia::Frame::renderBegin,renderStart);
                 renderer->render((IOMX::buffer_id)id);
                 lastDelivery=nowUs();
-                if (!firstDelivery) firstDelivery=lastDelivery;
+                if (!firstDelivery) {
+                    firstDelivery=lastDelivery;
+                    if (boundedRecovery) RECORD("first_renderer_return us=%lld",(long long)lastDelivery);
+                }
                 renderTotal+=lastDelivery-renderStart;
                 trace->record(pts, &xperia::Frame::rendered, lastDelivery);
                 if (receive && at && lastDelivery>=at && decoded>30 && (frames==0 || decoded<=frames-30)) {
@@ -448,9 +465,11 @@ Java_org_xperialegacy_remote_RemoteActivity_directOmx(JNIEnv* env, jobject,
         if (picture && pts>=0) {
             trace->record(pts, &xperia::Frame::released, nowUs());
             tap->outputConsumed(pts);
+            if (progressMethod) env->CallVoidMethod(activity,progressMethod);
             if (receive && !asyncRender && firstDelivery && lastDelivery-firstDelivery>=nextStageUs) {
                 trace->window(lastDelivery, decoded, queued);
                 tap->reportCredits();
+                if (skipStaleOutput) RECORD("experimental_output cumulative_dropped=%u",staleDrops);
                 nextStageUs=nextStageUs==3000000 ? 30000000 : nextStageUs+30000000;
             }
         }

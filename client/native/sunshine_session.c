@@ -273,6 +273,14 @@ void xperiaFinishInput(void) {
     pthread_mutex_unlock(&lock);
 }
 
+__attribute__((visibility("default")))
+void xperiaAbortInput(void) {
+    pthread_mutex_lock(&lock);
+    draining=1;
+    pthread_cond_broadcast(&available);
+    pthread_mutex_unlock(&lock);
+}
+
 static void end(int result) {
     pthread_mutex_lock(&lock);
     __android_log_print(ANDROID_LOG_INFO,TAG,"connection_closed status=%d received=%u accepted=%u dropped=%u",
