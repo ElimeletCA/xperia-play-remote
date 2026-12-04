@@ -28,3 +28,5 @@ La prueba local H.264 verificó el uso de VIDC en seis archivos, hasta 720p60 de
 **M5.** [Sunshine Desktop y desglose de latencia Qualcomm](M5_SUNSHINE.md) · [APK M5](artifacts/xperia-remote-m5.apk)
 
 **M6.** [Cadencia Sunshine, cinco perfiles y mando Xbox](M6_STREAMING.md) · [APK M6](artifacts/xperia-remote-m6.apk)
+
+**M7.** [Causa del buffering y vídeo interactivo](LATENCY_ROOT_CAUSE.md) · [APK M7](artifacts/xperia-remote-m7.apk)

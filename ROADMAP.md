@@ -40,3 +40,5 @@ Coste objetivo de las fases de acceso y prueba LAN: **US$0**, condicionado a que
 **Siguiente prueba después de M5.** Confirmar NVENC y el mando virtual en Windows. Medir la cola posterior a FBD con orden de decodificación Qualcomm y buscar reducirla conservando los 30 cuadros/s. [Resultados M5](M5_SUNSHINE.md)
 
 **Siguiente prueba después de M6.** Mantener 854×480 a 30 FPS, 4 Mbps y cuatro slices para las pruebas de interacción en QSV. Reducir el tiempo ETB→FBD sin perder cuadros y repetir el A/B con AMF cuando esté disponible el PC RX 6800. [Resultados M6](M6_STREAMING.md)
+
+**Siguiente prueba después de M7.** Reducir la cola previa a ETB y repetir el perfil de cuatro créditos con AMD AMF cuando esté disponible el PC RX 6800. [Evidencia M7](LATENCY_ROOT_CAUSE.md)
