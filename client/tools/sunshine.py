@@ -194,24 +194,39 @@ def transfer(context):
         subprocess.run(["adb","-d","forward","--remove","tcp:"+str(port)],check=True)
 
 
+CUSTOM_DEFAULTS = dict(resolution="640x360", bitrate=2000, frames=900, slices=1,
+                       decode_order=False, minimum_buffers=False, render_mode=0, capture=False, credits=0)
+NATIVE_PROFILE = dict(resolution="854x480", bitrate=4000, frames=1800, slices=4)
+PROFILES = {
+    "production": {**NATIVE_PROFILE, "decode_order": True, "minimum_buffers": True, "credits": 4},
+    "stable": NATIVE_PROFILE,
+}
+
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("host",type=ipaddress.IPv4Address)
     parser.add_argument("command",choices=("pair","list","launch"))
     parser.add_argument("--title",default="Desktop")
-    parser.add_argument("--bitrate",type=int,choices=(1000,1500,2000,3000,4000,5000),default=2000)
-    parser.add_argument("--frames",type=int,default=900)
-    parser.add_argument("--resolution",choices=("640x360","854x480"),default="640x360")
-    parser.add_argument("--slices",type=int,choices=(1,4),default=1)
-    parser.add_argument("--decode-order",action="store_true",help="test Qualcomm decode order on a stream without reordered pictures")
-    parser.add_argument("--minimum-buffers",action="store_true",help="request the minimum output buffer count reported by OMX")
-    parser.add_argument("--render-mode",type=int,choices=(0,1,3),default=0)
-    parser.add_argument("--capture",action="store_true",help="save a private sample of the controlled desktop pattern on the Xperia")
-    parser.add_argument("--credits",type=int,choices=range(4,13),default=0)
+    parser.add_argument("--profile",choices=PROFILES,help="use the validated native-resolution profile or its stable fallback")
+    parser.add_argument("--bitrate",type=int,choices=(1000,1500,2000,3000,4000,5000))
+    parser.add_argument("--frames",type=int)
+    parser.add_argument("--resolution",choices=("640x360","854x480"))
+    parser.add_argument("--slices",type=int,choices=(1,4))
+    parser.add_argument("--decode-order",action="store_true",default=None,help="test Qualcomm decode order on a stream without reordered pictures")
+    parser.add_argument("--minimum-buffers",action="store_true",default=None,help="request the minimum output buffer count reported by OMX")
+    parser.add_argument("--render-mode",type=int,choices=(0,1,3))
+    parser.add_argument("--capture",action="store_true",default=None,help="save a private sample of the controlled desktop pattern on the Xperia")
+    parser.add_argument("--credits",type=int,choices=range(4,13))
     parser.add_argument("--state",type=Path,default=Path.home()/".xperia-remote"/"sunshine")
     args=parser.parse_args()
     if not args.host.is_private or args.host.is_unspecified or args.host.is_link_local:
         parser.error("Utiliza la IP privada de la laptop en la LAN")
+    overrides={name:getattr(args,name) for name in CUSTOM_DEFAULTS if getattr(args,name) is not None}
+    if args.command!="launch" and (args.profile or overrides):
+        parser.error("Las opciones de vídeo solo se aplican a launch")
+    if args.profile and overrides:
+        parser.error("Para cambiar parámetros de vídeo, ejecuta launch sin --profile")
     host=Host(str(args.host),args.state)
     if args.command=="pair":
         host.pair()
@@ -220,12 +235,13 @@ def main():
         print("Sunshine:",info.findtext("hostname"),"versión:",info.findtext("appversion"))
         for title,id in apps: print(id,title)
     else:
-        if not 120<=args.frames<=1800:
+        settings={**CUSTOM_DEFAULTS,**(PROFILES[args.profile] if args.profile else overrides)}
+        frames=settings.pop("frames")
+        if not 120<=frames<=1800:
             parser.error("--frames debe estar entre 120 y 1800")
-        if args.capture and args.frames>360:
+        if settings["capture"] and frames>360:
             parser.error("--capture admite un máximo de 360 AU")
-        host.launch(args.title,args.bitrate,args.frames,args.resolution,args.slices,
-                    dict(decode_order=args.decode_order,minimum_buffers=args.minimum_buffers,
-                         render_mode=args.render_mode,capture=args.capture,credits=args.credits))
+        host.launch(args.title,settings.pop("bitrate"),frames,settings.pop("resolution"),
+                    settings.pop("slices"),settings)
 if __name__=="__main__":
     main()

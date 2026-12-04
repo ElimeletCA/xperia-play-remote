@@ -58,3 +58,14 @@ Omitir las tres últimas opciones restaura el perfil M6 de colas sin límite exp
 ## Primera prueba jugable
 
 Con el mismo perfil de 854×480, 4 Mbps, cuatro slices y cuatro créditos, el usuario jugó Microsoft Edge Surf en la laptop con el mando del Xperia. Confirmó que la partida se vio y se sintió excelente. Durante 61,8 s se entregaron 1.800 de 1.800 cuadros, a 29,1 entregas/s, con 279 ms de mediana, 329 ms de p95 y 553 ms de máximo de latencia interna. El vigilante de créditos no se activó. La comprobación se limitó al juego integrado de Edge. [Soporte de mando Xbox en Edge Surf](https://www.microsoft.com/es-es/edge/features/surf-game) · [Evidencia de la sesión](diagnostics/m7-surf-game.txt)
+
+## Perfil de producción para la laptop
+
+El perfil de producción reproduce los parámetros exactos de la partida con la APK M7, incluida la resolución nativa, el límite de cuatro AU y el render síncrono. Ambas opciones usan H.264 SDR y duran hasta 1.800 AU, alrededor de un minuto con movimiento continuo. El perfil estable conserva la geometría y el bitrate y usa la gestión convencional de buffers.
+
+```sh
+python3 client/tools/sunshine.py IP_LAPTOP launch --profile production
+python3 client/tools/sunshine.py IP_LAPTOP launch --profile stable
+```
+
+La validación de producción corresponde a la laptop con Intel Quick Sync. Quedan pendientes una sesión prolongada y la prueba con AMD AMF y Forza Horizon 5 en el servidor final.
