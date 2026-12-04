@@ -16,6 +16,14 @@ import java.util.List;
 public final class SliderService extends Service {
     private int previousNavigation;
 
+    public static final class BootReceiver extends BroadcastReceiver {
+        @Override public void onReceive(Context context, Intent intent) {
+            if (Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction()) && enabled(context)) {
+                context.startService(new Intent(context, SliderService.class));
+            }
+        }
+    }
+
     static boolean enabled(Context context) {
         return context.getSharedPreferences("slider", MODE_PRIVATE).getBoolean("openRemote", false);
     }
