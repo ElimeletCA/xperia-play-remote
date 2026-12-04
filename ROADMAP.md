@@ -38,3 +38,5 @@ Coste objetivo de las fases de acceso y prueba LAN: **US$0**, condicionado a que
 **Siguiente hito después de M3.** Alimentar H.264 con timestamps desde una cola de 1–2 unidades de acceso hacia el nodo Qualcomm ya probado por Binder. Instrumentar entrega y devolución de buffers y contrastar con una sonda de sincronización RTSP/RTCP para distinguir coste de transporte y de decoder. [Implementación](CLIENT_PROTOTYPE.md) · [Resultados](STREAMING_METRICS.md)
 
 **Siguiente prueba después de M5.** Confirmar NVENC y el mando virtual en Windows. Medir la cola posterior a FBD con orden de decodificación Qualcomm y buscar reducirla conservando los 30 cuadros/s. [Resultados M5](M5_SUNSHINE.md)
+
+**Siguiente prueba después de M6.** Mantener 854×480 a 30 FPS, 4 Mbps y cuatro slices para las pruebas de interacción en QSV. Reducir el tiempo ETB→FBD sin perder cuadros y repetir el A/B con AMF cuando esté disponible el PC RX 6800. [Resultados M6](M6_STREAMING.md)
