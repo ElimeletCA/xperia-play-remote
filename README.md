@@ -42,6 +42,8 @@ The beta ends after about **1,800 video units**, roughly one minute with continu
 
 The M8.1 source build passed 1,980 renderer submissions in one desktop session without an artificial frame limit. See [physical validation](VALIDATION.md) and [hidden Wi-Fi recovery](NETWORK_BENCHMARK.md).
 
+The M9 development build can add Sunshine by IPv4, pair by PIN and start Desktop from the Xperia with USB unplugged. The first public beta still uses the host helper. See [M9 validation and limits](M9_AUTONOMY.md).
+
 ## Security and contributing
 
 Use the stock Gingerbread device on a trusted LAN. Keep Sunshine and ADB off the public internet, authenticate pairing, and verify the APK's checksum. The helper stores the client's private identity in `~/.xperia-remote/sunshine`. Keep that directory, Wi-Fi credentials, signing keys, and device identifiers private.

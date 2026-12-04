@@ -10,6 +10,12 @@ For a local streaming session, hold the Android Back key and press Select to ope
 
 En una sesión iniciada desde la app, mantén Atrás de Android y pulsa Select para abrir el menú de streaming. El cliente puede reintentar dos veces si una sesión production se interrumpe inesperadamente. El arranque por ADB sigue disponible durante el desarrollo.
 
+## Installation / Instalación
+
+Build the M9 source with the Moonlight library enabled using [BUILD.md](BUILD.md). Install the signed APK with `adb install -r` and the same signing key as the existing app. Open Xperia Remote from Android. Use the D-pad and Cross to add the server by private IP. Enter the phone-generated pairing PIN in Sunshine, select Desktop or an advertised game, then choose Play.
+
+Compila M9 con la biblioteca Moonlight habilitada siguiendo [BUILD.md](BUILD.md). Instala la APK firmada con `adb install -r` y la misma clave que la app existente. Abre Xperia Remote desde Android. Usa la cruceta y Cruz para añadir la IP privada del servidor. Introduce en Sunshine el PIN mostrado por el teléfono, selecciona Desktop o un juego anunciado y pulsa Play.
+
 ## Physical evidence / Evidencia física
 
 Using the approved M8.1 APK and the 1080p AMD host, the user reported excellent image and working gameplay in Final Fantasy VII, with noticeable delay. During that session, measured video latency from access-unit assembly to renderer return reached roughly 0.90–0.92 seconds median and 0.97–1.06 seconds at p95 in sampled windows, while the battery sensor reported 41 °C. These measurements are local to the client and do not measure input-to-display latency.
