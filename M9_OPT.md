@@ -49,3 +49,31 @@ Por solicitud del usuario, la segunda sesión se hizo con Detroit: Become Human.
 `lidswitchd` stayed asleep in observed samples. The recurrence therefore neither required the system daemon fault nor matched the clean Desktop baseline. By the 90-second window the client reported seven absent network frames and eighteen ingress drops cumulatively, with one FEC recovery. Audio at approximately 90 seconds had decoded 9,000 packets without concealment or errors.
 
 `lidswitchd` permaneció dormido en las muestras observadas. Por tanto, la acumulación no requirió el fallo de CPU ni se reprodujo en la prueba técnica de Desktop. Cerca de 90 s, el cliente informó siete cuadros ausentes en la red, dieciocho descartes de entrada acumulados y una recuperación FEC. El audio había decodificado 9.000 paquetes sin ocultación ni errores.
+
+## Five-minute production reconnect / Reconexión de cinco minutos con production
+
+On the RX 6800, the tester confirmed Detroit was in the same scene before the Xperia switched from the experimental profile to production. The game and process on Windows stayed open. The first assisted handoff timed out, the retry started normally, and the measurement begins at the successful stream. No APK or firmware change was needed.
+
+En la RX 6800, el usuario confirmó que Detroit estaba en la misma escena antes de pasar del perfil experimental a production. El juego quedó abierto en Windows. La primera entrega de parámetros al Xperia expiró y el reintento arrancó normalmente. La medición empieza en la conexión exitosa. No se cambió la APK ni el firmware.
+
+| Window / Ventana | Renderer FPS / FPS al renderizador | AU → renderer median / p95 / max (ms) |
+|---|---:|---:|
+| Startup / Inicio | 25.9 | 309 / 332 / 460 |
+| To 30 s / Hasta 30 s | 29.5 | 286 / 321 / 341 |
+| 30–60 s | 29.4 | 277 / 324 / 350 |
+| 60–90 s | 29.5 | 268 / 322 / 339 |
+| 90–120 s | 29.5 | 282 / 322 / 338 |
+| 120–150 s | 29.5 | 283 / 323 / 334 |
+| 150–180 s | 29.5 | 285 / 323 / 350 |
+| 180–210 s | 29.4 | 286 / 324 / 353 |
+| 210–240 s | 29.4 | 274 / 325 / 361 |
+| 240–270 s | 29.5 | 282 / 324 / 338 |
+| 270–300 s | 29.4 | 277 / 322 / 350 |
+
+At 300 seconds, production had delivered 8,837 frames. Peaks were four active credits, four deferred inputs, two network units, and two decoded outputs waiting for read. The watchdog stayed armed, with zero fallback activations and no duplicate or unmatched picture output. Audio continued without errors or concealment, and lidswitchd remained asleep. The previous experimental run delivered 9,200 frames in 312.35 seconds (29.5/s). The stale-output policy skipped zero frames and the watchdog never fired. Together these trials show that reconnecting was sufficient to obtain a stable run under the observed conditions. The experimental policy's value under an active queue buildup remains unverified.
+
+A los 300 segundos, production había entregado 8.837 cuadros. Los máximos fueron cuatro créditos activos, cuatro entradas diferidas, dos unidades en red y dos salidas decodificadas esperando lectura. El watchdog no activó el respaldo y no hubo salidas de imagen duplicadas o sin asociar. El audio siguió sin errores ni ocultación y lidswitchd permaneció dormido. La sesión experimental anterior entregó 9.200 cuadros en 312,35 segundos (29,5/s), con cero descartes por antigüedad y sin activar el respaldo. Reconectar bastó para obtener una sesión estable en estas condiciones. Falta medir el perfil experimental cuando la cola realmente crezca.
+
+The current watchdog starts timing when inputs first defer and updates its progress clock only when the renderer path consumes and releases a frame. With deferred input and more than 450 ms without that signal, it enables an uncapped fallback for the rest of the session. Slow downstream output can therefore trigger the same fallback as lack of decoder progress. The next controlled failure test should distinguish FillBufferDone from render/release progress before evaluating bounded credit recovery. No policy change is promoted from the five-minute run.
+
+El watchdog empieza a medir cuando difiere entradas y actualiza su reloj solo cuando la ruta de renderizado consume y libera un cuadro. Con entradas diferidas y más de 450 ms sin esa señal, deja de aplicar el límite durante el resto de la sesión. Una salida lenta puede disparar el mismo respaldo que una falta de avance del decodificador. La próxima prueba de fallo debe separar FillBufferDone de renderizado y liberación antes de evaluar una recuperación acotada de créditos. Esta medición no justifica promover cambios de política.
