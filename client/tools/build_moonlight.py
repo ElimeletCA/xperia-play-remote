@@ -23,7 +23,7 @@ def main():
     for directory in (a.core/"src", a.core/"enet/include", a.core/"nanors",
                       a.core/"nanors/deps/obl", a.mbedtls/"include", a.opus/"include"):
         args += ["-I", str(directory)]
-    files = ([native/"moonlight_probe.c", native/"sunshine_session.c"] + sorted((a.core/"src").glob("*.c"))
+    files = ([native/"moonlight_probe.c", native/"sunshine_session.c", native/"sunshine_tls.c"] + sorted((a.core/"src").glob("*.c"))
              + sorted(x for x in (a.core/"enet").glob("*.c") if x.name != "win32.c")
              + [a.core/"nanors"/name for name in ("rs.c", "deps/obl/oblas_common.c", "deps/obl/oblas_lite.c")])
     crypto = sorted((a.mbedtls/"library").glob("*.c"))

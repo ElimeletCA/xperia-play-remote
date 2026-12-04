@@ -1,12 +1,16 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="org.xperialegacy.remote" android:versionCode="6" android:versionName="0.6">
+    package="org.xperialegacy.remote" android:versionCode="6" android:versionName="0.7-dev">
     <uses-sdk android:minSdkVersion="10" android:targetSdkVersion="10" />
     <uses-permission android:name="android.permission.INTERNET" />
-    <application android:label="Xperia Remote" android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" android:debuggable="true">
+    <application android:label="Xperia Remote" android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" android:debuggable="false">
         <activity android:name=".RemoteActivity" android:screenOrientation="landscape"
             android:configChanges="keyboard|keyboardHidden|orientation"
             android:exported="true">
             <meta-data android:name="android.app.lib_name" android:value="xperiapads" />
+        </activity>
+        <activity android:name=".ServerActivity" android:screenOrientation="landscape"
+            android:configChanges="keyboard|keyboardHidden|orientation"
+            android:theme="@android:style/Theme.Black" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
