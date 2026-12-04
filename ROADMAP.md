@@ -34,3 +34,5 @@ ADB identifica el teléfono como R800x con Android 2.3.3 y ARMv7. La línea base
 Coste objetivo de las fases de acceso y prueba LAN: **US$0**, condicionado a que el cable, puertos, equipo y backend de mando existentes sirvan. El VPS y cualquier licencia opcional quedan fuera del camino crítico. Los riesgos que deciden el proyecto son el acceso físico, la disponibilidad de un codec con baja latencia, el jitter y los pads en el firmware real.
 
 **Siguiente prueba M2.** Grabar físicamente los dos clips 480p con el iPhone a 120/240 FPS, comprobar la cadencia con su contador y, tras ello, probar una APK mínima en API 10 si se autoriza. [Cadencia](DISPLAY_CADENCE.md) · [Red](NETWORK_BENCHMARK.md) · [Cliente](CLIENT_ARCHITECTURE.md)
+
+**Siguiente hito después de M3.** Alimentar H.264 con timestamps desde una cola de 1–2 unidades de acceso hacia el nodo Qualcomm ya probado por Binder. Instrumentar entrega y devolución de buffers y contrastar con una sonda de sincronización RTSP/RTCP para distinguir coste de transporte y de decoder. [Implementación](CLIENT_PROTOTYPE.md) · [Resultados](STREAMING_METRICS.md)

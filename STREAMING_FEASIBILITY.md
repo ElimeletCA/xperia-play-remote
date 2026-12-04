@@ -88,3 +88,5 @@ Aplicación existente si el API, ARMv7, pairing y codec funcionan. Parche acotad
 La prueba local confirmó VIDC en seis clips Baseline. 720p60 inicializa, pero su sesión duró 12,12 s para un clip de 10 s. Priorizar 360p30 y 480p30 para medir cadencia real e iniciar pruebas por LAN. [Banco multimedia](MEDIA_BENCHMARK.md)
 
 **M2.** El R800x con Android 2.3.3 se asoció a la LAN y usó VIDC al recibir MP4 por HTTP. La progresividad, la variabilidad medida y los fallos observados están en el [banco de red](NETWORK_BENCHMARK.md). El análisis de [cadencia física](DISPLAY_CADENCE.md) requiere la grabación y la [APK básica](CLIENT_ARCHITECTURE.md) sigue para una fase autorizada.
+
+**M3.** La APK API 10 reprodujo MP4 por HTTP y RTP/UDP en vivo bajo RTSP a 360p30, 480p30 y 480p60 usando Qualcomm. Stagefright demoró unos diez segundos en arrancar los flujos por su sincronización RTP. [Métricas](STREAMING_METRICS.md)

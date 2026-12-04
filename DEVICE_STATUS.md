@@ -40,3 +40,5 @@ Sin depuración, un ADB moderno, MTP o instalar un controlador en la Mac no pued
 | Codecs y conectividad | Leer `/system/etc/media_codecs.xml` y `/system/etc/media_profiles.xml` si existen, listar nombres de componentes OMX, filtrar localmente logs por codec y estado de interfaz. | Los archivos pueden faltar en Gingerbread. Un componente anunciado no demuestra que el vídeo vaya por hardware ni a tiempo. Omitir SSID, MAC, IP y logs completos. |
 
 Se ejecutaron en la segunda sesión las lecturas que exponen el firmware y el kernel actuales. Para medir estabilidad y consumo sostenido, repetir la línea base durante una reproducción autorizada.
+
+**M3.** Wi‑Fi asociado a la red local autorizada y Xperia Remote 0.1 instalada. Firmware original 3.0.1.E.0.88 conservado. [Banco de streaming](STREAMING_METRICS.md)

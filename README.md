@@ -20,3 +20,5 @@ En los informes, **observado** indica una medición de esta sesión, **reportado
 La prueba local H.264 verificó el uso de VIDC en seis archivos, hasta 720p60 de entrada. La cadencia de salida permanece pendiente. [Banco multimedia](MEDIA_BENCHMARK.md)
 
 **M2.** [Cadencia visible](DISPLAY_CADENCE.md) · [Wi-Fi y recepción HTTP](NETWORK_BENCHMARK.md) · [Arquitectura mínima API 10](CLIENT_ARCHITECTURE.md)
+
+**M3.** Xperia Remote está instalada y recibió H.264 en vivo por Wi‑Fi. [APK e implementación](CLIENT_PROTOTYPE.md) · [Métricas](STREAMING_METRICS.md)
