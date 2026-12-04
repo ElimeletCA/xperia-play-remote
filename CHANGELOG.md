@@ -4,6 +4,8 @@
 
 - Added on-device Sunshine server selection, authenticated PIN pairing, a game library with artwork and local stream startup. Desktop started on the R800x with USB unplugged.
 - Added an optional left-pad Y inversion, confirmed in Windows controller properties.
+- Added reversible Xperia Play slider launch, a session menu, and D-pad mouse mode.
+- Removed the artificial production session limit. Isolated playback and bounded OMX recovery can resume an open Sunshine game. Validated controlled output starvation, recovery, and ten minutes of Detroit on the R800x. The public build excludes fault injection.
 
 ## v0.1.0-beta
 

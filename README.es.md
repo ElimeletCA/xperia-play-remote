@@ -42,7 +42,9 @@ La beta termina después de **unas 1.800 unidades de vídeo**, cerca de un minut
 
 La compilación M8.1 desde el código fuente superó las 1.980 entregas al renderizador en una sesión de escritorio sin límite artificial. Consulta la [validación física](VALIDATION.md) y la [recuperación de Wi-Fi oculto](NETWORK_BENCHMARK.md).
 
-La compilación de desarrollo M9 permite añadir Sunshine por IPv4, emparejar por PIN y abrir Desktop desde el Xperia con el USB desconectado. La primera beta pública sigue usando la herramienta de la estación de trabajo. Consulta [la validación y los límites de M9](M9_AUTONOMY.md).
+El código actual permite añadir Sunshine por IPv4, emparejar por PIN, abrir la biblioteca y transmitir con el USB desconectado. Activa el acceso opcional en Settings → Slider y desactiva el inicio automático en los ajustes originales de Xperia PLAY. Ambos ajustes son reversibles. Durante la sesión, el botón Opciones permite cambiar el modo de entrada, desconectar dejando el juego abierto o cerrar explícitamente la aplicación de Sunshine. La APK v0.1.0-beta usa la herramienta de la Mac. Consulta [la validación y los límites de M9](M9_AUTONOMY.md).
+
+Production autónomo ejecuta el reproductor en un proceso privado y puede reanudar el mismo juego al reemplazar un reproductor bloqueado. Mantiene 854×480 a 30 FPS, H.264 SDR, 4 Mbps, cuatro slices, cuatro créditos normales y sesiones sin límite artificial. Consulta [las mediciones de recuperación y estabilidad en Detroit](M9_OPT.md).
 
 ## Seguridad y contribuciones
 

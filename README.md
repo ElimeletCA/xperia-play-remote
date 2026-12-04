@@ -42,7 +42,9 @@ The beta ends after about **1,800 video units**, roughly one minute with continu
 
 The M8.1 source build passed 1,980 renderer submissions in one desktop session without an artificial frame limit. See [physical validation](VALIDATION.md) and [hidden Wi-Fi recovery](NETWORK_BENCHMARK.md).
 
-The M9 development build can add Sunshine by IPv4, pair by PIN and start Desktop from the Xperia with USB unplugged. The first public beta still uses the host helper. See [M9 validation and limits](M9_AUTONOMY.md).
+The current source supports on-device IPv4 setup, authenticated PIN pairing, the Sunshine application library, and streaming with USB unplugged. Open Settings → Slider to enable the optional shortcut, and turn off auto-start in Sony’s Xperia PLAY settings. Both settings are reversible. During a session, open Xperia Remote’s Options menu to switch input mode, disconnect while leaving the game open, or explicitly end the Sunshine application. The v0.1.0-beta APK uses the host helper. See [M9 validation and limits](M9_AUTONOMY.md).
+
+Autonomous production uses a private playback process and can resume the same running game after a stalled player is replaced. The default remains 854×480 at 30 FPS, H.264 SDR, 4 Mbps, four slices, and four regular input credits, with no artificial session limit. See [Detroit recovery and stability measurements](M9_OPT.md).
 
 ## Security and contributing
 
