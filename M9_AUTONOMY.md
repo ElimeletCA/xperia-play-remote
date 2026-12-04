@@ -26,9 +26,9 @@ The M9 APK installed on the stock R800x. Adding the server by private IP and ent
 
 La APK M9 se instaló en el R800x original. Funcionaron la adición por IPv4 privada y el PIN generado por el teléfono. La app obtuvo la biblioteca autenticada y descargó la carátula de Desktop. Con el USB físicamente desconectado, el usuario pulsó Cruz sobre Play y confirmó que abrió Desktop. También confirmó que la opción de inversión corrigió el eje Y izquierdo en las propiedades del mando de Windows.
 
-Discovery found no candidate on the test LAN. Automatic reconnection after a link failure still needs a physical test. Opening the slider from unlocked Android Home now opens Xperia Remote when configured. Reboot behavior, an active stream, Windows startup behavior and a supervised prolonged session remain pending. Final Fantasy VII is the physical game sample for this milestone.
+Discovery found no candidate on the test LAN. Automatic reconnection after a link failure still needs a physical test. Opening the slider from unlocked Android Home now opens Xperia Remote when configured. Reboot behavior, an active stream, A supervised prolonged session remains pending. Final Fantasy VII is the physical game sample for this milestone.
 
-La búsqueda no encontró candidatos en la LAN de prueba. Aún falta probar físicamente la reconexión tras un corte, el arranque de Windows antes de iniciar sesión y una sesión prolongada supervisada. La apertura del deslizador desde Inicio con el teléfono desbloqueado ya abre Xperia Remote cuando se configura. Queda probarla tras reiniciar y durante una sesión activa. Final Fantasy VII es la prueba física de juego de esta fase.
+La búsqueda no encontró candidatos en la LAN de prueba. Aún falta probar físicamente la reconexión tras un corte y una sesión prolongada supervisada. La apertura del deslizador desde Inicio con el teléfono desbloqueado ya abre Xperia Remote cuando se configura. Queda probarla tras reiniciar y durante una sesión activa. Final Fantasy VII es la prueba física de juego de esta fase.
 
 The first desktop window after restarting the M8.1 stream measured 288 ms median and 329 ms at p95 with the same production profile. Compare the same game scene after a restart before attributing the improvement to the restart itself. The development Settings screen also offers a reversible left-pad Y inversion. The default and the right pad remain as before.
 
@@ -52,7 +52,7 @@ La compilación de desarrollo también conserva el certificado autenticado por U
 |---|---|
 | Signed in and unlocked / Sesión iniciada y desbloqueada | Desktop streaming and controller input confirmed / Vídeo del escritorio y mando confirmados |
 | Signed in, locked with Win + L / Sesión iniciada, bloqueada con Win + L | Lock screen visible and D-pad response confirmed / Pantalla de bloqueo visible y respuesta a la cruceta confirmada |
-| Fresh boot before sign-in / Arranque antes de iniciar sesión | Pending / Pendiente |
+| Fresh boot before sign-in / Arranque antes de iniciar sesión | Video and controller response confirmed by the tester / Vídeo y respuesta del mando confirmados por el usuario |
 
 Sunshine's Windows capture backend and service configuration can affect access to the sign-in screen. A reachable server-info endpoint establishes network reachability only. A physical check needs separate observations for video and input. Use normal Windows authentication locally when testing remote interaction is unavailable. [Sunshine capture configuration](https://docs.lizardbyte.dev/projects/sunshine/v2026.906.222525/md_docs_2configuration.html?lng=ja)
 
@@ -65,3 +65,9 @@ El perfil production se verificó físicamente con AMD AMF y antes con Intel Qui
 The Xperia's latest physical search returned no automatic result on the test LAN. The same host announced `_nvstream._tcp.local` and replied to a multicast query from the Mac. This isolates the symptom to discovery from the handset or its Wi-Fi path. Selecting the saved address still worked after reboot with USB disconnected. A revised build binds the query to the Wi-Fi interface and remains pending a handset retest.
 
 La última búsqueda física del Xperia no encontró el servidor en la LAN de prueba. Desde la Mac, el mismo servidor anunció `_nvstream._tcp.local` y respondió a una consulta multicast. El síntoma queda acotado al descubrimiento desde el Xperia o a su trayecto Wi-Fi. Seleccionar la dirección guardada siguió funcionando después del reinicio, con el USB desconectado. Se compiló una revisión que vincula las consultas a la interfaz Wi-Fi y queda pendiente repetir la prueba en el teléfono.
+
+## Sunshine game shortcut / Acceso directo de Sunshine
+
+For the Steam edition of Final Fantasy VII Remake Intergrade, add an entry in Sunshine under **Applications**. Set the name to **Final Fantasy VII Remake Intergrade**, add `steam://rungameid/1462040` under **Detached Commands**, and leave **Command** and **Working Directory** blank. Reopen the server library on Xperia Remote after saving it. If another app is still active, stop it in Sunshine before starting the game entry.
+
+Para la edición de Steam, añade **Final Fantasy VII Remake Intergrade** en **Applications** de Sunshine. Usa `steam://rungameid/1462040` en **Detached Commands** y deja vacíos **Command** y **Working Directory**. Guarda y vuelve a abrir la biblioteca del servidor en Xperia Remote. Si sigue activa otra aplicación, ciérrala en Sunshine antes de lanzar el juego. [Ejemplos de Sunshine](https://docs.lizardbyte.dev/projects/sunshine/latest/md_docs_2app__examples.html) · [Ficha de Steam](https://store.steampowered.com/app/1462040/)
