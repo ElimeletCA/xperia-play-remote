@@ -1,6 +1,6 @@
 # Banco de pruebas H.264 del Xperia Play R800x
 
-3 de diciembre de 2026, AST. R800x con Android 2.3.3, API 10 y firmware 3.0.1.E.0.88. La actividad probada fue `com.sonyericsson.gallery/.MovieView`, mediante ADB. El registro estructurado conserva la metadata verificada con ffprobe, las muestras de CPU, memoria y batería y las líneas multimedia de la sesión. [Registro](diagnostics/media-benchmark.json)
+3 de diciembre de 2026, AST. R800x con Android 2.3.3, API 10 y firmware 3.0.1.E.0.88. La actividad probada fue `com.sonyericsson.gallery/.MovieView`, mediante ADB. El registro estructurado conserva la metadata verificada con ffprobe, las muestras de CPU, memoria y batería y las líneas multimedia de la sesión. [Registro](VALIDATION.md)
 
 ## Metodología
 

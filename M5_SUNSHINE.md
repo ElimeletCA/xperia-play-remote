@@ -20,7 +20,7 @@ El mayor retraso se acumula entre `EmptyThisBuffer` y `FillBufferDone`. Llegaron
 
 En el modo síncrono, `ETB → EBD` tuvo 134,40 ms de mediana y `FBD → MediaBuffer` 86,94 ms. La llamada de entrega al renderizador del firmware tuvo 32,84 ms de mediana, sin ninguna espera de 33 ms añadida en el bucle del cliente. Se mantuvieron ~29,5 entregas/s. El modo asíncrono bajó ~12% la mediana y sustituyó 62 cuadros pendientes, así que el modo síncrono sigue como predeterminado. El cliente entrega buffers del componente al renderizador Binder sin conversión YUV/RGB propia. La espera dentro del renderizador y la composición de la LCD siguen fuera de alcance de la sonda. En estas tres variantes la mediana se mantuvo por encima de 300 ms.
 
-[Evidencia síncrona](diagnostics/m5-mode0.json) · [Sin renderizador](diagnostics/m5-mode1.json) · [Asíncrona](diagnostics/m5-mode2.json)
+[Evidencia síncrona](VALIDATION.md) · [Sin renderizador](VALIDATION.md) · [Asíncrona](VALIDATION.md)
 
 ### Orden de decodificación Qualcomm
 
@@ -33,7 +33,7 @@ El binario de este firmware acepta el índice `0x7f000010` y los valores 1 y 2 e
 
 El máximo pendiente entre ETB y FBD cayó a 8. Con el render síncrono, la espera se trasladó a la cola posterior al callback, y la entrega de los 120 cuadros dejó la latencia prácticamente igual. En el modo asíncrono, las 52 entregas de la muestra central tuvieron 96,56 / 209,35 / 355,13 / 368,81 / 205,83 ms de mínimo, mediana, p95, máximo y promedio de AU a fin de llamada de render. La mediana cruzó 300 ms en estas condiciones experimentales. El p95 supera 300 ms y se descartaron 45 cuadros en el ensayo. La opción queda fuera del perfil Sunshine predeterminado. Los objetivos de 150 y 80 ms quedan pendientes.
 
-[Evidencia en orden de decodificación](diagnostics/m5-decode-order.json) · [Variante asíncrona](diagnostics/m5-decode-order-async.json)
+[Evidencia en orden de decodificación](VALIDATION.md) · [Variante asíncrona](VALIDATION.md)
 
 ## Reproducción del ensayo
 
@@ -61,4 +61,4 @@ En la laptop se puede seleccionar `encoder = nvenc` y `gamepad = x360` en Sunshi
 
 Queda pendiente distinguir calidad de compresión, problemas de cadencia y presentación de imagen. La segunda sesión a 2 Mbps entregó 1.798 cuadros en 95,58 s desde la primera salida (18,8 entregas/s) y concluyó al alcanzar el límite de 1.800 AU. Recibió 667 paquetes Opus y escribió 320.160 cuadros PCM sin errores. El usuario oyó el sonido de Windows en el Xperia y siguió sin ver el mando virtual en Windows. El registro del host es necesario para resolver el mando y confirmar el encoder NVENC. El framebuffer ADB devolvió negro durante la reproducción por la ruta de superficie de vídeo. Las entregas se miden antes de la LCD y la latencia interactiva extremo a extremo sigue pendiente. Forza se reserva para la RX 6800.
 
-[Evidencia de la sesión](diagnostics/m5-sunshine-desktop.txt)
+[Evidencia de la sesión](VALIDATION.md)

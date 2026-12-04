@@ -48,7 +48,7 @@ A 854×480, el SPS High 3.1 de Sunshine y el Baseline 3.1 sintético declaran un
 
 **Perfil de referencia para medir cadencia** 854×480, 30 FPS, H.264 SDR y 4 Mbps. El usuario reportó que la primera pasada se veía aceptable y que la imagen se distorsionaba desde la segunda. La comparación posterior reprodujo la falla y verificó una corrección de geometría. Ni el recuento de cuadros entregados ni el tamaño negociado demuestran la integridad de la imagen en la LCD.
 
-[Evidencia de los cinco perfiles](diagnostics/m6-sunshine-matrix.json) · [Cadencia y mando](diagnostics/m6-controller-and-cadence.txt)
+[Evidencia de los cinco perfiles](VALIDATION.md) · [Cadencia y mando](VALIDATION.md)
 
 ### Comparación de un slice frente a cuatro
 
@@ -61,7 +61,7 @@ FFmpeg sintético ya usaba varios slices y Moonlight documenta que cuatro slices
 
 Una pasada previa de 360 AU a cuatro slices también entregó todos los cuadros, con mediana de 767 ms y p95 de 820 ms. Usar `--slices 4` para reproducir la variante de menor latencia. La comprobación posterior confirmó la calidad visual de este perfil con la corrección de geometría. Se conserva un slice como valor general y fallback hasta repetir el A/B con AMD AMF. El encoder final puede generar un SPS, GOP o particionado distinto. La reducción de 36 ms de mediana se obtuvo con el mismo ritmo de entrega. Falta reducir la cola de Qualcomm para acercarse a 150 ms o medir un ciclo de entrada a cambio visual. Sin una referencia externa, no se mide la presentación en la LCD.
 
-[Evidencia A/B](diagnostics/m6-slices.json)
+[Evidencia A/B](VALIDATION.md)
 
 
 ## Repetición visual y corrección de geometría
@@ -80,4 +80,4 @@ La llamada Binder declaraba 854 píxeles para las dimensiones codificadas, aunqu
 
 El perfil final entregó 600/600 cuadros en 20,48 s, a 29,25 entregas/s. La latencia interna de AU completa hasta devolución de render tuvo 777 ms de mediana y 885 ms de p95. La mediana ETB→FBD fue 640 ms frente a 33 ms en la llamada Binder de render. El usuario sigue percibiendo input lag. La sonda mide el vídeo dentro del Xperia y no cuantifica el intervalo de pulsación a cambio visible.
 
-[Evidencia de la repetición](diagnostics/m6-visual-retest.txt)
+[Evidencia de la repetición](VALIDATION.md)

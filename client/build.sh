@@ -11,9 +11,11 @@ here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 export JAVA_HOME
 export PATH="$JAVA_HOME/bin:$PATH"
 out="$here/build"
-mkdir -p "$out/classes" "$out/dex/lib/armeabi-v7a" "$here/../artifacts" "$(dirname "$XPERIA_KEYSTORE")"
-"$JAVA_HOME/bin/javac" -source 8 -target 8 -bootclasspath "$ANDROID_JAR" -d "$out/classes" "$here"/src/org/xperialegacy/remote/*.java
-"$JAVA_HOME/bin/jar" cf "$out/classes.jar" -C "$out/classes" .
+mkdir -p "$out/dex/lib/armeabi-v7a" "$here/../artifacts" "$(dirname "$XPERIA_KEYSTORE")"
+classes=$(mktemp -d "$out/classes.XXXXXX")
+trap 'python3 -c "import shutil, sys; shutil.rmtree(sys.argv[1])" "$classes"' EXIT
+"$JAVA_HOME/bin/javac" -source 8 -target 8 -bootclasspath "$ANDROID_JAR" -d "$classes" "$here"/src/org/xperialegacy/remote/*.java
+"$JAVA_HOME/bin/jar" cf "$out/classes.jar" -C "$classes" .
 "$ANDROID_BUILD_TOOLS/d8" --min-api 10 --lib "$ANDROID_JAR" --output "$out/dex" "$out/classes.jar"
 clang --target=armv7a-linux-androideabi10 -marm -Os -ffreestanding -fPIC \
     -fno-stack-protector -nostdlib -shared -fuse-ld="$ELF_LLD" \

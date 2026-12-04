@@ -2,7 +2,7 @@
 
 ## Acceso durante la sesión
 
-En el primer diagnóstico, macOS enumeró solo los concentradores y periféricos. En la segunda sesión del 3 de diciembre, a las 20:52 AST, macOS registró el Xperia como `0fce:215b` y ADB devolvió un dispositivo en estado `device`. La shell responde como `uid=2000(shell)`. Fastboot devolvió cero filas en el modo Android actual. La causa de la ausencia inicial de enumeración quedó indeterminada. [Registro USB](diagnostics/usb-adb-fastboot.txt) · [Lecturas de Android](diagnostics/android-adb.txt)
+En el primer diagnóstico, macOS enumeró solo los concentradores y periféricos. En la segunda sesión del 3 de diciembre, a las 20:52 AST, macOS registró el Xperia como `0fce:215b` y ADB devolvió un dispositivo en estado `device`. La shell responde como `uid=2000(shell)`. Fastboot devolvió cero filas en el modo Android actual. La causa de la ausencia inicial de enumeración quedó indeterminada. [Registro USB](VALIDATION.md) · [Lecturas de Android](VALIDATION.md)
 
 | Área | Resultado |
 |---|---|

@@ -6,9 +6,9 @@ La RX 6800 admite codificación H.264 por hardware y Sunshine usa AMD AMF en Win
 
 ## Compatibilidad de la unidad identificada
 
-ADB confirmó **R800x, Android 2.3.3 (API 10)** y `armeabi-v7a`. Esta combinación queda por debajo de la API mínima de Moonlight v12.1, v12.2 y el Limelight histórico revisado. Están presentes `libOmxVdec.so`, `libstagefrighthw.so` y `/dev/msm_vidc_dec`, y se identificó `OMX.qcom.video.decoder.avc` dentro de las bibliotecas. La prioridad pasa a un clip en el reproductor existente, con autorización para copiarlo, antes de invertir en un cliente. El Wi‑Fi está desactivado en la unidad. La prueba de LAN depende de autorización para activarlo y conectarlo. [Diagnóstico ADB](diagnostics/android-adb.txt)
+ADB confirmó **R800x, Android 2.3.3 (API 10)** y `armeabi-v7a`. Esta combinación queda por debajo de la API mínima de Moonlight v12.1, v12.2 y el Limelight histórico revisado. Están presentes `libOmxVdec.so`, `libstagefrighthw.so` y `/dev/msm_vidc_dec`, y se identificó `OMX.qcom.video.decoder.avc` dentro de las bibliotecas. La prioridad pasa a un clip en el reproductor existente, con autorización para copiarlo, antes de invertir en un cliente. El Wi‑Fi está desactivado en la unidad. La prueba de LAN depende de autorización para activarlo y conectarlo. [Diagnóstico ADB](VALIDATION.md)
 
-La captura física confirmó dos contactos simultáneos en el mando. Esto permite ensayar dirección y aceleración proporcionales por software. Los hombros L/R emiten pulsaciones digitales. [Captura de entradas](diagnostics/entradas-adb.txt)
+La captura física confirmó dos contactos simultáneos en el mando. Esto permite ensayar dirección y aceleración proporcionales por software. Los hombros L/R emiten pulsaciones digitales. [Captura de entradas](VALIDATION.md)
 
 ## Arquitectura recomendada
 

@@ -1,32 +1,49 @@
-# Xperia Play Legacy Revival
+# Xperia Remote
 
-Investigación para reutilizar un Sony Ericsson Xperia Play con el táctil principal averiado según su propietario. El objetivo principal es jugar Forza Horizon 5 por la red local, con Windows 11 y la RX 6800 como anfitrión y el Xperia como consola portátil con sus controles originales. El proyecto también estudia usos que funcionan con requisitos mucho menores, como un mando por red y un banco de pruebas de entradas.
+[Español](README.es.md) · [First beta](https://github.com/ElimeletCA/xperia-play-remote/releases/tag/v0.1.0-beta) · [Build from source](BUILD.md)
 
-**Estado al 3 de diciembre de 2026.** El Xperia ya responde por ADB en Android. Se identificó como R800x con Android 2.3.3 (API 10), compilación 3.0.1.E.0.88 y ABI ARMv7. El firmware contiene la pila Qualcomm H.264. Los dos pads del mando registraron movimiento simultáneo. Sunshine Desktop ya entregó vídeo H.264 a la superficie del Xperia. La cadencia de LCD y la latencia interactiva siguen pendientes. El objetivo inicial es 640 × 360, 30 FPS y 1–2 Mbps. Coste estimado US$0 con los equipos y la red disponibles.
+Xperia Remote turns a 2011 Sony Ericsson Xperia Play with a broken front touchscreen into a handheld client for streaming PC games. It keeps Android 2.3.3, the original gamepad and both touchpads, and the Qualcomm hardware H.264 decoder. The goal is to make the hardware useful for local game streaming with its original software and controls.
 
-| Documento | Contenido |
-|---|---|
-| [DEVICE_STATUS.md](DEVICE_STATUS.md) | Acceso obtenido, incógnitas, rutas de recuperación y pruebas de lectura |
-| [HARDWARE_AUDIT.md](HARDWARE_AUDIT.md) | Componentes, controladores y verificación física |
-| [OS_RESEARCH.md](OS_RESEARCH.md) | Android, ROM y Linux para esta plataforma |
-| [STREAMING_FEASIBILITY.md](STREAMING_FEASIBILITY.md) | Forza, clientes, perfiles, arquitectura y métricas |
-| [PROJECT_IDEAS.md](PROJECT_IDEAS.md) | Ranking y evaluación de 18 propuestas |
-| [ROADMAP.md](ROADMAP.md) | Dependencias, criterios de avance y autorizaciones |
-| [SOURCES.md](SOURCES.md) | Documentación, código, versiones y evidencia histórica |
-| [diagnostics/](diagnostics/) | Resultados del host, depurados de identificadores privados |
+## What works
 
-En los informes, **observado** indica una medición de esta sesión, **reportado** indica un dato del propietario, **documentado** indica evidencia externa y **estimado** indica una hipótesis o un presupuesto para una prueba futura. Fase de diagnóstico e investigación, con Android y los datos del teléfono intactos. El proyecto permanece local.
+- Authenticated Sunshine pairing and a desktop or app session using Moonlight common-c.
+- H.264 SDR hardware decoding and native 854×480 display output, including the Qualcomm stride and visible-crop correction.
+- Stereo Opus audio and remote Xbox-compatible controls. Both touchpads, the D-pad, buttons, and digital triggers worked on the Windows test host with ViGEmBus.
+- A lower-latency Qualcomm pipeline and a stable fallback profile.
 
-La prueba local H.264 verificó el uso de VIDC en seis archivos, hasta 720p60 de entrada. La cadencia de salida permanece pendiente. [Banco multimedia](MEDIA_BENCHMARK.md)
+The launch tool on the workstation pairs with Sunshine and provisions the Xperia over USB ADB. The phone receives video and audio directly over the LAN. Its ARMv7 native code connects Moonlight common-c to Android's Binder OMX interface and the firmware's rendering path. Native Android input events are sent back to Sunshine. The workstation stays outside the media path.
 
-**M2.** [Cadencia visible](DISPLAY_CADENCE.md) · [Wi-Fi y recepción HTTP](NETWORK_BENCHMARK.md) · [Arquitectura mínima API 10](CLIENT_ARCHITECTURE.md)
+## Requirements and installation
 
-**M3.** Xperia Remote está instalada y recibió H.264 en vivo por Wi‑Fi. [APK e implementación](CLIENT_PROTOTYPE.md) · [Métricas](STREAMING_METRICS.md)
+- The physically verified device is **Xperia Play R800x**, Android **2.3.3 (API 10)**, firmware **3.0.1.E.0.88**, ARMv7 and 512 MB of installed RAM. Compatibility with other variants is unverified. The R800x test used the stock, unmodified firmware without root or bootloader unlocking.
+- A LAN with the Xperia and a PC running [Sunshine](https://docs.lizardbyte.dev/projects/sunshine/latest/). Windows and Intel Quick Sync were used for the physical beta trial. On Windows, enable controller input and configure the Xbox 360 gamepad with ViGEmBus where available.
+- A workstation with USB ADB, Python and `cryptography`. Enable USB debugging on the Xperia and verify access using `adb devices`.
 
-**M4.** [Backend Qualcomm directo y preparación de Sunshine](BACKEND_OMX_M4.md) · [APK M4](artifacts/xperia-remote-m4.apk)
+Get the APK and its SHA-256 from the [beta release](https://github.com/ElimeletCA/xperia-play-remote/releases/tag/v0.1.0-beta), or follow [BUILD.md](BUILD.md) to compile it. Install the APK with `adb -d install -r xperia-remote-m7.apk`. Updates require an APK signed with the same key as the installed copy.
 
-**M5.** [Sunshine Desktop y desglose de latencia Qualcomm](M5_SUNSHINE.md) · [APK M5](artifacts/xperia-remote-m5.apk)
+Keep the PC and Xperia on the same LAN and leave `Desktop` available in Sunshine. Pair once, enter the PIN shown by the workstation helper into the Sunshine web UI, and then launch:
 
-**M6.** [Cadencia Sunshine, cinco perfiles y mando Xbox](M6_STREAMING.md) · [APK M6](artifacts/xperia-remote-m6.apk)
+```sh
+python3 -m pip install cryptography
+python3 client/tools/sunshine.py HOST_LAN_IP pair
+python3 client/tools/sunshine.py HOST_LAN_IP list
+python3 client/tools/sunshine.py HOST_LAN_IP launch --profile production
+```
 
-**M7.** [Causa del buffering y vídeo interactivo](LATENCY_ROOT_CAUSE.md) · [APK M7](artifacts/xperia-remote-m7.apk)
+The `production` profile selects **854×480, 30 FPS, H.264 SDR at 4 Mbps, four slices and at most four video units in flight**. It uses Qualcomm decode order and the output buffer minimum reported by the component. `--profile stable` keeps the same resolution and bitrate and uses the conventional buffer management. The profile name identifies the tested configuration. This release is a beta.
+
+## Physical beta results
+
+The owner played Microsoft Edge Surf with the Xperia controls over Sunshine and approved the image and response. The R800x delivered **1,800 of 1,800 frames** to the renderer over 61.8 seconds at **29.1 frames/s**. Median internal video latency was **279 ms**, with a **329 ms p95**. These times run from receipt of a complete H.264 unit on the Xperia to the firmware renderer call returning. End-to-end input-to-photon latency and LCD frame cadence were not measured. See [physical validation](VALIDATION.md) and the [latency investigation](LATENCY_ROOT_CAUSE.md).
+
+## Known limitations and roadmap
+
+The beta ends after about **1,800 video units**, roughly one minute with continuous motion. Longer play sessions are pending. Forza Horizon 5 and streaming through AMD AMF are unverified. The next steps are instrumented 5-, 15-, and 30-minute sessions, then validation on the AMD host and on additional Xperia Play variants with per-model evidence.
+
+## Security and contributing
+
+Use the stock Gingerbread device on a trusted LAN. Keep Sunshine and ADB off the public internet, authenticate pairing, and verify the APK's checksum. The helper stores the client's private identity in `~/.xperia-remote/sunshine`. Keep that directory, Wi-Fi credentials, signing keys, and device identifiers private.
+
+Use [Issues](https://github.com/ElimeletCA/xperia-play-remote/issues) to report a bug, propose a feature, or share a model-specific compatibility result. Include the exact model, firmware, profile and relevant redacted logs. Build and test from the matching source revision before submitting a change.
+
+Xperia Remote is independent of Sony, Qualcomm, Moonlight, and Sunshine. See [GPL-3.0](LICENSE) and [third-party notices](THIRD_PARTY_NOTICES.md).

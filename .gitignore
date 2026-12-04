@@ -2,3 +2,11 @@ client/build/
 *.jks
 *.keystore
 __pycache__/
+/artifacts/*.apk
+/firmware-local/
+/firmware-stubs/
+/moonlight-common-c/
+/mbedtls/
+/opus/
+*.pem
+*.p12

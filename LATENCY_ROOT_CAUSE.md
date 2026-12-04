@@ -42,7 +42,7 @@ La pasada final a 4 Mbps pasó de 777 a 285 ms de mediana y de 885 a 328 ms de p
 
 **Configuración validada en la laptop** Intel Quick Sync, H.264 SDR, 854×480, 30 FPS, 4 Mbps y cuatro slices. La primera meta de 300 ms de mediana quedó validada. Quedan los objetivos de 150, 100 y 80 ms. En el replay con cuatro créditos, la mediana entre lectura de la AU y ETB fue 133 ms por las entradas ya solicitadas por `OMXCodec`. Evitar esas solicitudes anticipadas merece la siguiente prueba. El tiempo observado en la llamada al renderizador hace que sustituirlo por GLES tenga menor prioridad. Android 2.3.3 sigue siendo viable para continuar y no hay evidencia para justificar una ROM alternativa en esta fase.
 
-[Evidencia del replay](diagnostics/m7-controlled-replay.json) · [Bloqueo recuperado y prueba a 640×360](diagnostics/m7-live-controls.txt) · [Validación nativa, CPU y temperatura](diagnostics/m7-live-native.json)
+[Evidencia del replay](VALIDATION.md) · [Bloqueo recuperado y prueba a 640×360](VALIDATION.md) · [Validación nativa, CPU y temperatura](VALIDATION.md)
 
 ## Reproducción
 
@@ -53,11 +53,11 @@ python3 client/tools/sunshine.py IP_LAPTOP launch --resolution 854x480 --bitrate
   --slices 4 --frames 900 --decode-order --minimum-buffers --credits 4
 ```
 
-Omitir las tres últimas opciones restaura el perfil M6 de colas sin límite explícito de AU por entregar. La APK firmada y probada se incluye en `artifacts/xperia-remote-m7.apk`, SHA-256 `f17c2a7ea90c24eb0067c4a9f12908fde4ae97e3db4401601a57146c28a7144a`.
+Omitir las tres últimas opciones restaura el perfil M6 de colas sin límite explícito de AU por entregar. La APK de la prueba original y la recompilación pública tienen sumas distintas. Las cuatro bibliotecas nativas y el código ejecutable de las 24 clases Java compartidas coincidieron. La recompilación limpia elimina una clase generada que quedó sin referencias en un directorio de compilación anterior. La suma de la APK pública se publica junto a la release.
 
 ## Primera prueba jugable
 
-Con el mismo perfil de 854×480, 4 Mbps, cuatro slices y cuatro créditos, el usuario jugó Microsoft Edge Surf en la laptop con el mando del Xperia. Confirmó que la partida se vio y se sintió excelente. Durante 61,8 s se entregaron 1.800 de 1.800 cuadros, a 29,1 entregas/s, con 279 ms de mediana, 329 ms de p95 y 553 ms de máximo de latencia interna. El vigilante de créditos no se activó. La comprobación se limitó al juego integrado de Edge. [Soporte de mando Xbox en Edge Surf](https://www.microsoft.com/es-es/edge/features/surf-game) · [Evidencia de la sesión](diagnostics/m7-surf-game.txt)
+Con el mismo perfil de 854×480, 4 Mbps, cuatro slices y cuatro créditos, el usuario jugó Microsoft Edge Surf en la laptop con el mando del Xperia. Confirmó que la partida se vio y se sintió excelente. Durante 61,8 s se entregaron 1.800 de 1.800 cuadros, a 29,1 entregas/s, con 279 ms de mediana, 329 ms de p95 y 553 ms de máximo de latencia interna. El vigilante de créditos no se activó. La comprobación se limitó al juego integrado de Edge. [Soporte de mando Xbox en Edge Surf](https://www.microsoft.com/es-es/edge/features/surf-game) · [Evidencia de la sesión](VALIDATION.md)
 
 ## Perfil de producción para la laptop
 

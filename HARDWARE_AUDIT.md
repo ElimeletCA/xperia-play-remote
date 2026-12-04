@@ -28,7 +28,7 @@ Fuentes de la tabla: [ficha de Sony](https://www-support-downloads.sonymobile.co
 - La cruceta registró las cuatro direcciones con pulsación y liberación. También se verificaron cruz, círculo, cuadrado, triángulo, Start, Select, L y R. Triángulo emitió tres pares de pulsación y liberación en la segunda captura. L/R producen `EV_KEY` digital y se mapean a `BUTTON_L1` y `BUTTON_R1`.
 - El switch del deslizador emitió eventos de apertura y cierre. El nodo del táctil frontal Cypress no emitió eventos en ninguna de las dos capturas, incluida una prueba dirigida de toque en dos zonas. Esto concuerda con la avería reportada y deja pendiente identificar su causa. La funcionalidad observada de los pads y las teclas ya permite evaluar un mando de red sin vídeo. La traducción de contactos a ejes progresivos aún depende del software de cliente.
 
-[Registro físico acotado](diagnostics/entradas-adb.txt)
+[Registro físico acotado](VALIDATION.md)
 
 ## Prueba de los dos pads y del mando
 

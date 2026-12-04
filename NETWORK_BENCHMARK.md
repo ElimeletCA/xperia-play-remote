@@ -26,4 +26,4 @@ Los logs de OMX mostraron `OMX.qcom.video.decoder.avc` y el kernel confirmó act
 
 Se detuvieron los servidores, se olvidó únicamente la red agregada para M2, se verificó Wi‑Fi desactivado y se eliminaron los dos clips y sus directorios temporales en ambos equipos.
 
-[Primer pase](diagnostics/m2-network.json) · [Repetición con límite](diagnostics/m2-network-retest.json) · [Pases sin límite](diagnostics/m2-network-fast.json)
+[Primer pase](VALIDATION.md) · [Repetición con límite](VALIDATION.md) · [Pases sin límite](VALIDATION.md)
