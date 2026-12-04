@@ -14,52 +14,66 @@ namespace xperia {
 using namespace android;
 
 struct Frame {
-    int64_t pts, received, read, empty, emptyDone, fillDone, output, renderBegin, rendered, released;
-    unsigned inFlight;
+    int64_t pts, rawPts, received, read, empty, emptyReturn, emptyDone, fillDone, output;
+    int64_t renderBegin, rendered, releaseBegin, released, refill;
+    uint64_t serial;
+    unsigned inFlight, networkDepth, outputDepth, deferredDepth;
 };
 class Trace : public RefBase {
 public:
     Trace(int rate,bool live) : fps(rate), live(live), registered(0), flight(0), maxFlight(0), emptyCount(0),
-        inputCallbacks(0), outputCallbacks(0) {
+        inputCallbacks(0), outputCallbacks(0), outputDepth(0), unknownOutput(0), repeatedOutput(0),
+        unknownInput(0), ptsAdjustments(0), windowStart(0), lastQueued(0) {
         pthread_mutex_init(&lock, NULL);
         memset(frames, 0, sizeof(frames));
         memset(pending, 0, sizeof(pending));
+        memset(outputBuffers, 0, sizeof(outputBuffers));
     }
     ~Trace() { pthread_mutex_destroy(&lock); }
     Frame *byPts(int64_t pts) {
         if (live) {
-            unsigned low=0, high=registered;
+            unsigned low=registered>kCapacity ? registered-kCapacity : 0;
+            unsigned high=registered;
             while (low<high) {
                 unsigned middle=(low+high)/2;
-                if (frames[middle].pts<pts) low=middle+1;
+                if (frames[middle%kCapacity].pts<pts) low=middle+1;
                 else high=middle;
             }
-            return low<registered && frames[low].pts==pts ? frames+low : NULL;
+            Frame *match=frames+(low%kCapacity);
+            return low<registered && match->pts==pts ? match : NULL;
         }
         if (pts < 0 || pts > 31000000) return NULL;
         unsigned i = (unsigned(pts/1000)*fps + 500)/1000;
         return i < 900 ? frames+i : NULL;
     }
-    void registerFrame(int64_t pts, int64_t assembled) {
+    void registerFrame(int64_t pts, int64_t assembled, uint64_t serial, int64_t rawPts, unsigned networkDepth) {
         if (!live) return;
         pthread_mutex_lock(&lock);
-        if (registered<kCapacity) {
-            frames[registered].pts=pts;
-            frames[registered++].received=assembled;
-        }
+        Frame &f=frames[registered++%kCapacity];
+        memset(&f,0,sizeof(f));
+        f.pts=pts;
+        f.rawPts=rawPts;
+        f.received=assembled;
+        f.serial=serial;
+        f.networkDepth=networkDepth;
+        if (!windowStart) windowStart=assembled;
+        if (rawPts!=pts) ++ptsAdjustments;
         pthread_mutex_unlock(&lock);
     }
     void record(int64_t pts, int64_t Frame::*field, int64_t t) {
         pthread_mutex_lock(&lock);
         Frame *f = byPts(pts);
-        if (f) f->*field = t;
+        if (f) {
+            if (field==&Frame::output && !f->output && f->fillDone && outputDepth) --outputDepth;
+            f->*field = t;
+        }
         pthread_mutex_unlock(&lock);
     }
-    void pushed(IOMX::buffer_id id, int64_t pts) {
+    void pushed(IOMX::buffer_id id, int64_t pts, unsigned deferredDepth) {
         pthread_mutex_lock(&lock);
         Frame *f=byPts(pts);
-        if (f) { f->empty=nowUs(); f->inFlight=++flight; if (flight>maxFlight) maxFlight=flight; }
-        for (unsigned i=0;i<64;++i) if (!pending[i].id) {
+        if (f) { f->empty=nowUs(); f->deferredDepth=deferredDepth; f->inFlight=++flight; if (flight>maxFlight) maxFlight=flight; }
+        for (unsigned i=0;i<64;++i) if (pending[i].id==id || !pending[i].id) {
             pending[i].id=id; pending[i].pts=pts; break;
         }
         ++emptyCount;
@@ -70,30 +84,88 @@ public:
         pthread_mutex_lock(&lock);
         if (msg.type == omx_message::EMPTY_BUFFER_DONE) {
             ++inputCallbacks;
+            bool matched=false;
             for (unsigned i=0;i<64;++i) if (pending[i].id == msg.u.buffer_data.buffer) {
                 Frame *f=byPts(pending[i].pts);
-                if (f) f->emptyDone=t;
+                if (f) { f->emptyDone=t; matched=true; }
                 pending[i].id=NULL;
                 break;
             }
+            if (!matched) ++unknownInput;
         } else if (msg.type == omx_message::FILL_BUFFER_DONE && msg.u.extended_buffer_data.range_length) {
             ++outputCallbacks;
             Frame *f=byPts(msg.u.extended_buffer_data.timestamp);
-            if (f && !f->fillDone) { f->fillDone=t; if (flight) --flight; }
+            if (!f || !f->empty) ++unknownOutput;
+            else if (f->fillDone) ++repeatedOutput;
+            else {
+                f->fillDone=t;
+                f->outputDepth=++outputDepth;
+                if (flight) --flight;
+                IOMX::buffer_id id=msg.u.extended_buffer_data.buffer;
+                for (unsigned i=0;i<64;++i) if (outputBuffers[i].id==id || !outputBuffers[i].id) {
+                    outputBuffers[i].id=id;
+                    outputBuffers[i].pts=f->pts;
+                    break;
+                }
+            }
         }
         pthread_mutex_unlock(&lock);
     }
+    void refilling(IOMX::buffer_id id) {
+        if (!live) return;
+        pthread_mutex_lock(&lock);
+        for (unsigned i=0;i<64;++i) if (outputBuffers[i].id==id) {
+            Frame *f=byPts(outputBuffers[i].pts);
+            if (f && !f->refill) f->refill=nowUs();
+            outputBuffers[i].id=NULL;
+            break;
+        }
+        pthread_mutex_unlock(&lock);
+    }
+
+    void window(int64_t end, int decoded, int queued) {
+        pthread_mutex_lock(&lock);
+        if (end<=windowStart) { pthread_mutex_unlock(&lock); return; }
+        unsigned peakNetwork=0, peakDeferred=0, peakUnresolved=0, peakOutput=0, matched=0;
+        uint64_t firstId=0, lastId=0;
+        unsigned begin=registered>kCapacity ? registered-kCapacity : 0;
+        for (unsigned i=begin;i<registered;++i) {
+            const Frame &f=frames[i%kCapacity];
+            if (f.rendered<=windowStart || f.rendered>end) continue;
+            if (!firstId) firstId=f.serial;
+            lastId=f.serial;
+            if (f.empty && f.fillDone) ++matched;
+            if (f.networkDepth>peakNetwork) peakNetwork=f.networkDepth;
+            if (f.deferredDepth>peakDeferred) peakDeferred=f.deferredDepth;
+            if (f.inFlight>peakUnresolved) peakUnresolved=f.inFlight;
+            if (f.outputDepth>peakOutput) peakOutput=f.outputDepth;
+        }
+        __android_log_print(ANDROID_LOG_INFO,"XperiaOMX",
+            "m9_window decoded=%d delivered=%d span_us=%lld id_first=%llu id_last=%llu matched=%u "
+            "network_max=%u deferred_max=%u submitted_without_fbd_max=%u output_max=%u unmatched_ebd=%u unmatched_fbd=%u duplicate_fbd=%u pts_adjusted=%u",
+            decoded,queued-lastQueued,(long long)(end-windowStart),(unsigned long long)firstId,(unsigned long long)lastId,
+            matched,peakNetwork,peakDeferred,peakUnresolved,peakOutput,unknownInput,unknownOutput,repeatedOutput,ptsAdjustments);
+        reportStage("network_queue_copy", &Frame::received,&Frame::read,end);
+        reportStage("source_to_etb", &Frame::read,&Frame::empty,end);
+        reportStage("etb_binder", &Frame::empty,&Frame::emptyReturn,end);
+        reportStage("etb_to_ebd", &Frame::empty,&Frame::emptyDone,end);
+        reportStage("etb_to_fbd", &Frame::empty,&Frame::fillDone,end);
+        reportStage("fbd_to_output", &Frame::fillDone,&Frame::output,end);
+        reportStage("output_to_render", &Frame::output,&Frame::renderBegin,end);
+        reportStage("renderer_including_internal_conversion", &Frame::renderBegin,&Frame::rendered,end);
+        reportStage("release_call", &Frame::releaseBegin,&Frame::released,end);
+        reportStage("fbd_to_refill", &Frame::fillDone,&Frame::refill,end);
+        reportStage("au_to_render", &Frame::received,&Frame::rendered,end);
+        windowStart=end;
+        lastQueued=queued;
+        pthread_mutex_unlock(&lock);
+    }
+
     void report(int count) {
         pthread_mutex_lock(&lock);
         __android_log_print(ANDROID_LOG_INFO,"XperiaOMX","binder_counts empty=%u ebd=%u fbd=%u max_inflight=%u",
                             emptyCount,inputCallbacks,outputCallbacks,maxFlight);
-        // Exclude startup and drain; use only complete records with matched PTS.
         if (live) {
-            reportStage("au_queue", &Frame::received,&Frame::read);
-            reportStage("omx_etb_fbd", &Frame::empty,&Frame::fillDone);
-            reportStage("fbd_to_read", &Frame::fillDone,&Frame::output);
-            reportStage("binder_render", &Frame::renderBegin,&Frame::rendered);
-            reportStage("au_to_render", &Frame::received,&Frame::rendered);
             pthread_mutex_unlock(&lock);
             return;
         }
@@ -109,14 +181,16 @@ public:
         pthread_mutex_unlock(&lock);
     }
 private:
-    static const unsigned kCapacity=1800;
+    static const unsigned kCapacity=4096;
 
-    void reportStage(const char* name, int64_t Frame::*start, int64_t Frame::*end) {
+    void reportStage(const char* name, int64_t Frame::*start, int64_t Frame::*end, int64_t windowEnd) {
         int64_t values[kCapacity];
         unsigned n=0;
-        for (unsigned i=30;i+30<registered;++i) {
-            const Frame& f=frames[i];
-            if (f.*start && f.*end>=f.*start) values[n++]=f.*end-f.*start;
+        unsigned begin=registered>kCapacity ? registered-kCapacity : 0;
+        for (unsigned i=begin;i<registered;++i) {
+            const Frame& f=frames[i%kCapacity];
+            if (f.rendered>windowStart && f.rendered<=windowEnd && f.*end<=windowEnd
+                    && f.*start && f.*end>=f.*start) values[n++]=f.*end-f.*start;
         }
         if (!n) return;
         qsort(values,n,sizeof(int64_t),compareTime);
@@ -131,8 +205,12 @@ private:
     unsigned registered;
     Frame frames[kCapacity];
     struct { IOMX::buffer_id id; int64_t pts; } pending[64];
+    struct { IOMX::buffer_id id; int64_t pts; } outputBuffers[64];
     pthread_mutex_t lock;
     unsigned flight,maxFlight,emptyCount,inputCallbacks,outputCallbacks;
+    unsigned outputDepth,unknownOutput,repeatedOutput,unknownInput,ptsAdjustments;
+    int64_t windowStart;
+    int lastQueued;
 };
 
 class Observer : public BnOMXObserver {
@@ -258,7 +336,7 @@ public:
         return target->allocateBufferWithBackup(n,p,m,b);
     }
     status_t freeBuffer(node_id n,OMX_U32 p,buffer_id b) { return target->freeBuffer(n,p,b); }
-    status_t fillBuffer(node_id n,buffer_id b) { return target->fillBuffer(n,b); }
+    status_t fillBuffer(node_id n,buffer_id b) { log->refilling(b); return target->fillBuffer(n,b); }
     status_t emptyBuffer(node_id n,buffer_id b,OMX_U32 o,OMX_U32 s,OMX_U32 f,OMX_TICKS t) {
         Input input={n,b,o,s,f,t};
         if (!limit) return sendInput(input);
@@ -297,10 +375,12 @@ public:
         pthread_join(watchdog,NULL);
         watchdogRunning=false;
     }
-    void reportCredits() const {
+    void reportCredits() {
+        pthread_mutex_lock(&inputLock);
         if (limit) __android_log_print(ANDROID_LOG_INFO,"XperiaOMX",
             "input_credits limit=%u peak_inflight=%u peak_deferred=%u retired_without_output=%u timed_fallback=%d",
             limit,peakInFlight,peakPending,retiredWithoutOutput,timedFallback);
+        pthread_mutex_unlock(&inputLock);
     }
     status_t getExtensionIndex(node_id n,const char* name,OMX_INDEXTYPE* i) { return target->getExtensionIndex(n,name,i); }
     sp<IOMXRenderer> createRenderer(const sp<ISurface>& s,const char* c,OMX_COLOR_FORMATTYPE f,
@@ -323,9 +403,11 @@ private:
                 outstanding[inFlight++]=input.pts;
                 if (inFlight>peakInFlight) peakInFlight=inFlight;
             }
-            log->pushed(input.buffer,input.pts);
+            log->pushed(input.buffer,input.pts,limit ? used : 0);
         }
-        return target->emptyBuffer(input.node,input.buffer,input.offset,input.size,input.flags,input.pts);
+        status_t status=target->emptyBuffer(input.node,input.buffer,input.offset,input.size,input.flags,input.pts);
+        if (isPicture(input) && status==OK) log->record(input.pts,&Frame::emptyReturn,nowUs());
+        return status;
     }
     void drainInput() {
         while (used && (bypass || !isPicture(deferred[0]) || inFlight<limit)) {

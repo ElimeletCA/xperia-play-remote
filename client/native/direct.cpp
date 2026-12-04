@@ -84,7 +84,7 @@ static FILE* openStream(const char* source) {
     return NULL;
 }
 
-typedef int (*ReceiveUnit)(void*,unsigned,uint64_t*,uint64_t*);
+typedef int (*ReceiveUnit)(void*,unsigned,uint64_t*,uint64_t*,uint64_t*,unsigned*);
 typedef void (*FinishInput)();
 
 class AnnexBSource : public MediaSource, public MediaBufferObserver {
@@ -93,7 +93,7 @@ public:
                  ReceiveUnit receive, FinishInput finish, FILE* capture, bool paced)
         : received(0), submitted(0), inputReturned(0), mFile(file), mFormat(new MetaData),
           mSize(0), mHaveNextAud(false), mEof(false), mActive(false), mFps(fps), mMax(maxFrames), mTrace(trace),
-          mReceive(receive), mFinish(finish), mSourcePts(0), mAssembledAt(0), mPreviousPts(-1), mReceiveFailed(false),
+          mReceive(receive), mFinish(finish), mSourcePts(0), mAssembledAt(0), mSerial(0), mQueue(0), mPreviousPts(-1), mReceiveFailed(false),
           mCapture(capture), mPaced(paced), mStartUs(0) {
         pthread_mutex_init(&mTimestamps, NULL);
         memset(mPts, 0, sizeof(mPts));
@@ -162,7 +162,7 @@ public:
         if (mReceive) {
             if (pts<=mPreviousPts) pts=mPreviousPts+1;
             mPreviousPts=pts;
-            mTrace->registerFrame(pts,mAssembledAt);
+            mTrace->registerFrame(pts,mAssembledAt,mSerial,mSourcePts,mQueue);
         } else mTrace->record(pts, &xperia::Frame::received, ready);
         mTrace->record(pts, &xperia::Frame::read, nowUs());
         const unsigned slot = submitted & 127;
@@ -198,7 +198,7 @@ public:
 private:
     bool readUnit() {
         if (mReceive) {
-            int n=mReceive(mUnit,sizeof(mUnit),&mSourcePts,&mAssembledAt);
+            int n=mReceive(mUnit,sizeof(mUnit),&mSourcePts,&mAssembledAt,&mSerial,&mQueue);
             if (n<=0) { mReceiveFailed=n<0; return false; }
             mSize=n;
             __sync_add_and_fetch(&received,1);
@@ -241,7 +241,8 @@ private:
     sp<xperia::Trace> mTrace;
     ReceiveUnit mReceive;
     FinishInput mFinish;
-    uint64_t mSourcePts, mAssembledAt;
+    uint64_t mSourcePts, mAssembledAt, mSerial;
+    unsigned mQueue;
     int64_t mPreviousPts;
     bool mReceiveFailed;
     FILE* mCapture;
@@ -366,6 +367,7 @@ Java_org_xperialegacy_remote_RemoteActivity_directOmx(JNIEnv* env, jobject,
     int64_t total=0, worst=0, renderTotal=0, lastPts=-1, firstOutput=0;
     int64_t liveLatencies[1800], firstDelivery=0, lastDelivery=0;
     unsigned liveSamples=0;
+    int64_t nextStageUs=3000000;
     int nextReport=receive ? 3*fps : fps;
     LatestRenderer worker(trace,renderMode==3);
     const bool asyncRender=(renderMode==2 || renderMode==3) && worker.start();
@@ -441,10 +443,18 @@ Java_org_xperialegacy_remote_RemoteActivity_directOmx(JNIEnv* env, jobject,
                 ++queued;
             } else ++skipped;
         }
+        if (picture && pts>=0) trace->record(pts, &xperia::Frame::releaseBegin, nowUs());
         buffer->release();
-        if (picture && pts>=0) tap->outputConsumed(pts);
+        if (picture && pts>=0) {
+            trace->record(pts, &xperia::Frame::released, nowUs());
+            tap->outputConsumed(pts);
+            if (receive && !asyncRender && firstDelivery && lastDelivery-firstDelivery>=nextStageUs) {
+                trace->window(lastDelivery, decoded, queued);
+                tap->reportCredits();
+                nextStageUs=nextStageUs==3000000 ? 30000000 : nextStageUs+30000000;
+            }
+        }
         ++returned;
-        trace->record(lastPts, &xperia::Frame::released, nowUs());
         if (decoded && (decoded==nextReport || decoded==frames)) {
             RECORD("sample rx=%d in=%d decoded=%d queued=%d pts_us=%lld",
                 source->received,source->submitted,decoded,queued,(long long)lastPts);
@@ -472,6 +482,7 @@ Java_org_xperialegacy_remote_RemoteActivity_directOmx(JNIEnv* env, jobject,
            result,stopped,(long long)(firstOutput ? firstOutput-begin : 0),
            (long long)(firstOutput ? finished-firstOutput : 0),measured,(long long)total,
            (long long)worst,(long long)renderTotal,(long long)lastPts);
+    if (receive && !asyncRender) trace->window(lastDelivery,decoded,queued);
     trace->report(decoded);
     tap->reportCredits();
     if (receive) {

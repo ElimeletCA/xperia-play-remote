@@ -13,7 +13,7 @@
 #define TAG "XperiaSunshine"
 #define AU_LIMIT (512 * 1024)
 
-struct access_unit { unsigned char bytes[AU_LIMIT]; size_t length; uint64_t pts, assembled; };
+struct access_unit { unsigned char bytes[AU_LIMIT]; size_t length; uint64_t pts, assembled, serial; };
 static struct access_unit units[2];
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t available = PTHREAD_COND_INITIALIZER;
@@ -225,6 +225,7 @@ static int submit(PDECODE_UNIT du) {
     slot->length=length;
     slot->pts=du->presentationTimeUs;
     slot->assembled=arrival;
+    slot->serial=received;
     if (!minAuBytes || length<minAuBytes) minAuBytes=length;
     if (length>maxAuBytes) maxAuBytes=length;
     if (fragments>maxFragments) maxFragments=fragments;
@@ -239,7 +240,7 @@ static int submit(PDECODE_UNIT du) {
 
 // One receiver, one producer, and at most two complete queued access units.
 __attribute__((visibility("default")))
-int xperiaReceiveUnit(void *buffer, unsigned capacity, uint64_t *pts, uint64_t *assembled) {
+int xperiaReceiveUnit(void *buffer, unsigned capacity, uint64_t *pts, uint64_t *assembled, uint64_t *serial, unsigned *queue) {
     struct timespec limit;
     clock_gettime(CLOCK_REALTIME,&limit);
     limit.tv_sec+=8;
@@ -256,6 +257,8 @@ int xperiaReceiveUnit(void *buffer, unsigned capacity, uint64_t *pts, uint64_t *
     memcpy(buffer,unit->bytes,len);
     *pts=unit->pts;
     *assembled=unit->assembled;
+    *serial=unit->serial;
+    *queue=count;
     head=(head+1)&1;
     --count;
     ++handedOff;
@@ -415,4 +418,33 @@ JNIEXPORT void JNICALL Java_org_xperialegacy_remote_RemoteActivity_sunshinePad(
         __android_log_print(ANDROID_LOG_DEBUG,TAG,"controller buttons=0x%x lt=%d rt=%d sticks=%d,%d,%d,%d status=%d",
                             buttons,lt,rt,lx,ly,rx,ry,status);
     }
+}
+
+JNIEXPORT jint JNICALL Java_org_xperialegacy_remote_RemoteActivity_sunshineLoginKey(
+        JNIEnv *env, jobject activity, jint key) {
+    if (!((key >= 0x30 && key <= 0x39) || key == 0x08 || key == 0x0d)) return -1;
+    pthread_mutex_lock(&lock);
+    int ready = connected && !closed && !draining;
+    pthread_mutex_unlock(&lock);
+    if (!ready) return -1;
+    int down = LiSendKeyboardEvent((short)key, KEY_ACTION_DOWN, 0);
+    int up = LiSendKeyboardEvent((short)key, KEY_ACTION_UP, 0);
+    return down != 0 ? down : up;
+}
+
+JNIEXPORT void JNICALL Java_org_xperialegacy_remote_RemoteActivity_sunshineMouseMove(
+        JNIEnv *env, jobject activity, jint dx, jint dy) {
+    pthread_mutex_lock(&lock);
+    int ready = connected && !closed && !draining;
+    pthread_mutex_unlock(&lock);
+    if (ready) LiSendMouseMoveEvent((short)dx, (short)dy);
+}
+
+JNIEXPORT void JNICALL Java_org_xperialegacy_remote_RemoteActivity_sunshineMouseButton(
+        JNIEnv *env, jobject activity, jint button, jboolean pressed) {
+    if (button != BUTTON_LEFT && button != BUTTON_RIGHT) return;
+    pthread_mutex_lock(&lock);
+    int ready = connected && !closed && !draining;
+    pthread_mutex_unlock(&lock);
+    if (ready) LiSendMouseButtonEvent(pressed ? BUTTON_ACTION_PRESS : BUTTON_ACTION_RELEASE, button);
 }
