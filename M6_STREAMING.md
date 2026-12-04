@@ -46,7 +46,7 @@ La sesión de comprobación de ambos pads a 854×480 y 4 Mbps duró 61 s de entr
 
 A 854×480, el SPS High 3.1 de Sunshine y el Baseline 3.1 sintético declaran una referencia, POC tipo 2, dimensiones codificadas 864×480 y recorte de diez píxeles a la derecha. El puerto de salida Qualcomm negoció `stride=864` y `slice_height=480`. En la matriz Sunshine produjo un slice por AU y la sonda no detectó slices B. La secuencia sintética generada localmente produjo siete slices por cuadro y un GOP de 30. Sunshine emitió IDR al arrancar y al recuperar el flujo, con intervalos largos y variables. Las cinco pasadas tuvieron de 1 a 3 huecos de numeración, de 1 a 3 IDR solicitados por el cliente y cero shards FEC recuperados observados. Los GOP observados incluyen las solicitudes IDR y son límites de las muestras, no una configuración del encoder.
 
-**Perfil recomendado en la laptop** 854×480, 30 FPS, H.264 SDR y 4 Mbps. El caso de 5 Mbps no mejoró cadencia ni latencia. Con 3 Mbps el caudal solicitado es menor. El perfil nativo evita reescalar 640×360 hasta el tamaño de la LCD. Falta una comparación visual de nitidez o artefactos con la misma escena y una verificación de color mediante captura de la salida física.
+**Perfil de referencia para medir cadencia** 854×480, 30 FPS, H.264 SDR y 4 Mbps. El usuario reportó que la primera pasada se veía aceptable y que la imagen se distorsionaba desde la segunda. La comparación posterior reprodujo la falla y verificó una corrección de geometría. Ni el recuento de cuadros entregados ni el tamaño negociado demuestran la integridad de la imagen en la LCD.
 
 [Evidencia de los cinco perfiles](diagnostics/m6-sunshine-matrix.json) · [Cadencia y mando](diagnostics/m6-controller-and-cadence.txt)
 
@@ -59,6 +59,25 @@ FFmpeg sintético ya usaba varios slices y Moonlight documenta que cuatro slices
 | 1 | 300/300; 29,62/s | 674 ms | 747 / 808 / 851 / 859 / 807 ms |
 | 4 | 300/300; 29,61/s | 640 ms | 709 / 771 / 823 / 827 / 774 ms |
 
-Una pasada previa de 360 AU a cuatro slices también entregó todos los cuadros, con mediana de 767 ms y p95 de 820 ms. Añadir `--slices 4` al perfil recomendado para esta laptop. Se conserva un slice como valor general y fallback hasta repetir el A/B con AMD AMF. El encoder final puede generar un SPS, GOP o particionado distinto. La reducción de 36 ms de mediana se obtuvo con el mismo ritmo de entrega. Falta reducir la cola de Qualcomm para acercarse a 150 ms o medir un ciclo de entrada a cambio visual. Sin una referencia externa, no se mide la presentación en la LCD.
+Una pasada previa de 360 AU a cuatro slices también entregó todos los cuadros, con mediana de 767 ms y p95 de 820 ms. Usar `--slices 4` para reproducir la variante de menor latencia. La comprobación posterior confirmó la calidad visual de este perfil con la corrección de geometría. Se conserva un slice como valor general y fallback hasta repetir el A/B con AMD AMF. El encoder final puede generar un SPS, GOP o particionado distinto. La reducción de 36 ms de mediana se obtuvo con el mismo ritmo de entrega. Falta reducir la cola de Qualcomm para acercarse a 150 ms o medir un ciclo de entrada a cambio visual. Sin una referencia externa, no se mide la presentación en la LCD.
 
 [Evidencia A/B](diagnostics/m6-slices.json)
+
+
+## Repetición visual y corrección de geometría
+
+Se reprodujo el patrón animado con el mismo host y se cambió una sola variable entre A, B y C. El usuario observó la LCD durante cada pasada. La corrección se probó primero con los mismos parámetros de C. Luego se retomó el perfil de 4 Mbps y cuatro slices.
+
+| Pasada | Perfil | Observación visual |
+|---|---|---|
+| A | 640×360, 2 Mbps, un slice | Imagen normal |
+| B | 640×360, 3 Mbps, un slice | Imagen normal |
+| C | 854×480, 3 Mbps, un slice, APK original | Imagen distorsionada |
+| C corregida | 854×480, 3 Mbps, un slice | Imagen clara, mejor que A y B según el usuario |
+| Perfil final corregido | 854×480, 4 Mbps, cuatro slices | Imagen clara y retraso de respuesta perceptible |
+
+La llamada Binder declaraba 854 píxeles para las dimensiones codificadas, aunque el OMX Qualcomm expone un `stride` de 864 píxeles. En la APK corregida se consultan las dimensiones del puerto de salida. Cuando el formato es YUV420 semiplanar y el `stride` supera el ancho visible, se pasa la geometría del buffer como dimensiones codificadas y se mantienen las dimensiones visibles originales. A 854×480, ADB confirmó `coded=864x480 visible=854x480` y el usuario confirmó que desapareció la distorsión.
+
+El perfil final entregó 600/600 cuadros en 20,48 s, a 29,25 entregas/s. La latencia interna de AU completa hasta devolución de render tuvo 777 ms de mediana y 885 ms de p95. La mediana ETB→FBD fue 640 ms frente a 33 ms en la llamada Binder de render. El usuario sigue percibiendo input lag. La sonda mide el vídeo dentro del Xperia y no cuantifica el intervalo de pulsación a cambio visible.
+
+[Evidencia de la repetición](diagnostics/m6-visual-retest.txt)

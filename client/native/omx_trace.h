@@ -174,6 +174,14 @@ public:
         return result;
     }
     status_t freeNode(node_id node) { decoder=0; return target->freeNode(node); }
+    status_t outputLayout(OMX_PARAM_PORTDEFINITIONTYPE* layout) {
+        memset(layout,0,sizeof(*layout));
+        layout->nSize=sizeof(*layout);
+        layout->nVersion.s.nVersionMajor=1;
+        layout->nVersion.s.nVersionMinor=1;
+        layout->nPortIndex=1;
+        return target->getParameter(decoder,OMX_IndexParamPortDefinition,layout,sizeof(*layout));
+    }
     void reportCrop() {
         OMX_CONFIG_RECTTYPE crop={};
         crop.nSize=sizeof(crop);

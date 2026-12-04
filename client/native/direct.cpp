@@ -331,9 +331,23 @@ Java_org_xperialegacy_remote_RemoteActivity_directOmx(JNIEnv* env, jobject,
             if (receive) tap->reportCrop();
             renderer.clear();
             IPCThreadState::self()->flushCommands();
-            if (renderMode != 1 && surface != NULL && w > 0 && h > 0)
+            if (renderMode != 1 && surface != NULL && w > 0 && h > 0) {
+                // The legacy renderer takes the encoded buffer geometry separately from the visible crop.
+                int32_t encodedWidth=w, encodedHeight=h;
+                OMX_PARAM_PORTDEFINITIONTYPE layout;
+                if (color==OMX_COLOR_FormatYUV420SemiPlanar && tap->outputLayout(&layout)==OK &&
+                        layout.eDomain==OMX_PortDomainVideo) {
+                    const OMX_VIDEO_PORTDEFINITIONTYPE& v=layout.format.video;
+                    if (v.nFrameWidth==static_cast<OMX_U32>(w) && v.nFrameHeight==static_cast<OMX_U32>(h) &&
+                            v.nStride>w && v.nSliceHeight>=static_cast<OMX_U32>(h)) {
+                        encodedWidth=v.nStride;
+                        encodedHeight=v.nSliceHeight;
+                    }
+                }
+                RECORD("renderer_geometry coded=%dx%d visible=%dx%d",encodedWidth,encodedHeight,width,height);
                 renderer = client.interface()->createRenderer(surface, "OMX.qcom.video.decoder.avc",
-                    (OMX_COLOR_FORMATTYPE)color, w, h, width, height, 0);
+                    (OMX_COLOR_FORMATTYPE)color,encodedWidth,encodedHeight,width,height,0);
+            }
             if (renderer == NULL && renderMode != 1) ++renderFailures;
             if (result == INFO_FORMAT_CHANGED) { result = OK; continue; }
         }
