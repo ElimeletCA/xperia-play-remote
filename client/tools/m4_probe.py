@@ -24,6 +24,7 @@ def main():
     parser.add_argument("profile", choices=PROFILES)
     parser.add_argument("output", type=Path)
     parser.add_argument("--file", type=Path)
+    parser.add_argument("--render-mode", type=int, choices=(0, 1, 2), default=0)
     args = parser.parse_args()
     resolution, fps, _ = PROFILES[args.profile]
     width, height = resolution.split("x")
@@ -32,7 +33,7 @@ def main():
     if before >= 450:
         raise SystemExit("Prueba omitida: batería a 45 °C o más")
     log = {"profile": args.profile, "mode": "file" if args.file else "wifi",
-           "temperature_before_tenths_c": before, "samples": [], "server": []}
+           "render_mode": args.render_mode, "temperature_before_tenths_c": before, "samples": [], "server": []}
     host = None
     server = None
     handler_thread = None
@@ -93,10 +94,11 @@ def main():
                 handler_thread = threading.Thread(target=server.serve_forever, daemon=True)
                 handler_thread.start()
                 source = f"http://{host}:{server.server_port}/avc"
+            shell("am force-stop org.xperialegacy.remote")
             launch = shell(f"am start -W -f 0x34000000 -d xperia://m4/{time.monotonic_ns()} "
                            "-n org.xperialegacy.remote/.RemoteActivity "
                            f"--es direct {source} --ei width {width} --ei height {height} "
-                           f"--ei fps {fps} --ei frames {count}")
+                           f"--ei fps {fps} --ei frames {count} --ei render_mode {args.render_mode}")
             log["launch"] = launch.replace(host, "[Mac]") if host else launch
             start = time.monotonic()
             for due in (1, 2, 3, 4, 5, 7, 9, 12):

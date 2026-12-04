@@ -1,0 +1,147 @@
+#ifndef XPERIA_OMX_TRACE_H
+#define XPERIA_OMX_TRACE_H
+
+#include <android/log.h>
+#include <media/IOMX.h>
+#include <OMX_Component.h>
+#include <pthread.h>
+#include <stdlib.h>
+#include <string.h>
+
+static int64_t nowUs();
+
+namespace xperia {
+using namespace android;
+
+struct Frame {
+    int64_t received, read, empty, emptyDone, fillDone, output, renderBegin, rendered, released;
+    unsigned inFlight;
+};
+class Trace : public RefBase {
+public:
+    explicit Trace(int rate) : fps(rate), flight(0), maxFlight(0), emptyCount(0),
+        inputCallbacks(0), outputCallbacks(0) {
+        pthread_mutex_init(&lock, NULL);
+        memset(frames, 0, sizeof(frames));
+        memset(pending, 0, sizeof(pending));
+    }
+    ~Trace() { pthread_mutex_destroy(&lock); }
+    Frame *byPts(int64_t pts) {
+        if (pts < 0 || pts > 31000000) return NULL;
+        unsigned i = (unsigned(pts/1000)*fps + 500)/1000;
+        return i < 900 ? frames+i : NULL;
+    }
+    void record(int64_t pts, int64_t Frame::*field, int64_t t) {
+        pthread_mutex_lock(&lock);
+        Frame *f = byPts(pts);
+        if (f) f->*field = t;
+        pthread_mutex_unlock(&lock);
+    }
+    void pushed(IOMX::buffer_id id, int64_t pts) {
+        pthread_mutex_lock(&lock);
+        Frame *f=byPts(pts);
+        if (f) { f->empty=nowUs(); f->inFlight=++flight; if (flight>maxFlight) maxFlight=flight; }
+        for (unsigned i=0;i<64;++i) if (!pending[i].id) {
+            pending[i].id=id; pending[i].pts=pts; break;
+        }
+        ++emptyCount;
+        pthread_mutex_unlock(&lock);
+    }
+    void callback(const omx_message& msg) {
+        const int64_t t = nowUs();
+        pthread_mutex_lock(&lock);
+        if (msg.type == omx_message::EMPTY_BUFFER_DONE) {
+            ++inputCallbacks;
+            for (unsigned i=0;i<64;++i) if (pending[i].id == msg.u.buffer_data.buffer) {
+                Frame *f=byPts(pending[i].pts);
+                if (f) f->emptyDone=t;
+                pending[i].id=NULL;
+                break;
+            }
+        } else if (msg.type == omx_message::FILL_BUFFER_DONE && msg.u.extended_buffer_data.range_length) {
+            ++outputCallbacks;
+            Frame *f=byPts(msg.u.extended_buffer_data.timestamp);
+            if (f) { f->fillDone=t; if (flight) --flight; }
+        }
+        pthread_mutex_unlock(&lock);
+    }
+    void report(int count) {
+        pthread_mutex_lock(&lock);
+        __android_log_print(ANDROID_LOG_INFO,"XperiaOMX","binder_counts empty=%u ebd=%u fbd=%u max_inflight=%u",
+                            emptyCount,inputCallbacks,outputCallbacks,maxFlight);
+        // Exclude startup and drain; use only complete records with matched PTS.
+        int first=fps/2, end=count-fps;
+        for (int i=first;i<end && i<900;++i) {
+            const Frame& f=frames[i];
+            if (!f.received || !f.read || !f.empty || !f.emptyDone || !f.fillDone || !f.output || !f.released) continue;
+            __android_log_print(ANDROID_LOG_INFO,"XperiaOMX",
+                "au id=%d rx=%lld read=%lld etb=%lld ebd=%lld fbd=%lld out=%lld render_start=%lld render=%lld release=%lld inflight=%u",
+                i, (long long)f.received,(long long)f.read,(long long)f.empty,(long long)f.emptyDone,
+                (long long)f.fillDone,(long long)f.output,(long long)f.renderBegin,(long long)f.rendered,(long long)f.released,f.inFlight);
+        }
+        pthread_mutex_unlock(&lock);
+    }
+private:
+    const int fps;
+    Frame frames[900];
+    struct { IOMX::buffer_id id; int64_t pts; } pending[64];
+    pthread_mutex_t lock;
+    unsigned flight,maxFlight,emptyCount,inputCallbacks,outputCallbacks;
+};
+
+class Observer : public BnOMXObserver {
+public:
+    Observer(const sp<IOMXObserver>& next,const sp<Trace>& trace): target(next), log(trace) {}
+    void onMessage(const omx_message& msg) {
+        log->callback(msg);
+        target->onMessage(msg);
+    }
+private:
+    sp<IOMXObserver> target;
+    sp<Trace> log;
+};
+
+class Tap : public BnOMX {
+public:
+    Tap(const sp<IOMX>& real,const sp<Trace>& trace): target(real), log(trace), ports(0) {}
+    bool livesLocally(pid_t pid) { return target->livesLocally(pid); }
+    status_t listNodes(List<ComponentInfo>* list) { return target->listNodes(list); }
+    status_t allocateNode(const char* name,const sp<IOMXObserver>& observer,node_id* node) {
+        return target->allocateNode(name,new Observer(observer,log),node);
+    }
+    status_t freeNode(node_id node) { return target->freeNode(node); }
+    status_t sendCommand(node_id n, OMX_COMMANDTYPE c, OMX_S32 p) { return target->sendCommand(n,c,p); }
+    status_t getParameter(node_id n, OMX_INDEXTYPE i, void* p,size_t s) {
+        status_t result=target->getParameter(n,i,p,s);
+        if (result==OK && i==OMX_IndexParamPortDefinition && s==sizeof(OMX_PARAM_PORTDEFINITIONTYPE) && ports<12) {
+            const OMX_PARAM_PORTDEFINITIONTYPE* d=static_cast<OMX_PARAM_PORTDEFINITIONTYPE*>(p);
+            ++ports;
+            __android_log_print(ANDROID_LOG_INFO,"XperiaOMX",
+                "port index=%lu min=%lu actual=%lu bytes=%lu",d->nPortIndex,d->nBufferCountMin,d->nBufferCountActual,d->nBufferSize);
+        }
+        return result;
+    }
+    status_t setParameter(node_id n, OMX_INDEXTYPE i, const void* p,size_t s) { return target->setParameter(n,i,p,s); }
+    status_t getConfig(node_id n, OMX_INDEXTYPE i, void* p,size_t s) { return target->getConfig(n,i,p,s); }
+    status_t setConfig(node_id n, OMX_INDEXTYPE i, const void* p,size_t s) { return target->setConfig(n,i,p,s); }
+    status_t useBuffer(node_id n, OMX_U32 p,const sp<IMemory>& m,buffer_id* b) { return target->useBuffer(n,p,m,b); }
+    status_t allocateBuffer(node_id n,OMX_U32 p,size_t s,buffer_id* b,void** d) { return target->allocateBuffer(n,p,s,b,d); }
+    status_t allocateBufferWithBackup(node_id n,OMX_U32 p,const sp<IMemory>& m,buffer_id* b) {
+        return target->allocateBufferWithBackup(n,p,m,b);
+    }
+    status_t freeBuffer(node_id n,OMX_U32 p,buffer_id b) { return target->freeBuffer(n,p,b); }
+    status_t fillBuffer(node_id n,buffer_id b) { return target->fillBuffer(n,b); }
+    status_t emptyBuffer(node_id n,buffer_id b,OMX_U32 o,OMX_U32 s,OMX_U32 f,OMX_TICKS t) {
+        if (s && !(f & OMX_BUFFERFLAG_CODECCONFIG)) log->pushed(b,t);
+        return target->emptyBuffer(n,b,o,s,f,t);
+    }
+    status_t getExtensionIndex(node_id n,const char* name,OMX_INDEXTYPE* i) { return target->getExtensionIndex(n,name,i); }
+    sp<IOMXRenderer> createRenderer(const sp<ISurface>& s,const char* c,OMX_COLOR_FORMATTYPE f,
+        size_t w,size_t h,size_t dw,size_t dh,int32_t r) { return target->createRenderer(s,c,f,w,h,dw,dh,r); }
+private:
+    sp<IOMX> target;
+    sp<Trace> log;
+    unsigned ports;
+};
+}
+#endif

@@ -39,7 +39,7 @@ if [ ! -f "$XPERIA_KEYSTORE" ]; then
         -storepass android -keypass android -alias xperia-debug -keyalg RSA -keysize 2048 \
         -validity 3650 -dname 'CN=Xperia Remote Debug'
 fi
-apk="$here/../artifacts/xperia-remote-m4.apk"
+apk="$here/../artifacts/xperia-remote-m5.apk"
 "$ANDROID_BUILD_TOOLS/apksigner" sign --ks "$XPERIA_KEYSTORE" --ks-key-alias xperia-debug \
     --ks-pass pass:android --key-pass pass:android --min-sdk-version 10 \
     --v1-signing-enabled true --v2-signing-enabled false --v3-signing-enabled false \

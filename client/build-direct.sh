@@ -13,4 +13,4 @@ clang++ --target=armv7a-linux-androideabi10 --sysroot="$ANDROID_SYSROOT" -marm \
     -isystem "$GINGERBREAD_HEADERS/base/media/stagefright/openmax" \
     -L"$FIRMWARE_LIBS" -L"$ANDROID_SYSROOT/usr/lib" "$here/native/direct.cpp" \
     -lstagefright -lutils -lmedia -lbinder -lsurfaceflinger_client -landroid_runtime \
-    -llog -lc -lstdc++ -o "$here/build/dex/lib/armeabi-v7a/libxperiadirect.so"
+    -llog -lc -ldl -lstdc++ -o "$here/build/dex/lib/armeabi-v7a/libxperiadirect.so"

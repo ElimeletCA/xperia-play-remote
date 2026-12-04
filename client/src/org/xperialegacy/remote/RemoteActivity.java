@@ -9,6 +9,13 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.SystemClock;
 import android.util.Log;
+import android.util.Base64;
+import java.io.DataInputStream;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import org.json.JSONObject;
+
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -20,11 +27,37 @@ import android.widget.TextView;
 
 public final class RemoteActivity extends Activity implements SurfaceHolder.Callback {
     private native long probeOmx();
+    private native int openSunshine(String host, String version, String gfe, String rtsp, byte[] key, byte[] iv,
+        int bitrate);
+    private native void closeSunshine();
+    private native void sunshinePad(int buttons, int lt, int rt, int lx, int ly, int rx, int ry);
+    private JSONObject sunshine;
+    private android.media.AudioTrack sunshineAudio;
+
+    private void startSunshineAudio() {
+        int channel = android.media.AudioFormat.CHANNEL_OUT_STEREO;
+        int encoding = android.media.AudioFormat.ENCODING_PCM_16BIT;
+        int size = android.media.AudioTrack.getMinBufferSize(48000, channel, encoding);
+        if (size < 0) throw new IllegalStateException("AudioTrack estéreo no disponible");
+        sunshineAudio = new android.media.AudioTrack(android.media.AudioManager.STREAM_MUSIC,
+            48000, channel, encoding, size, android.media.AudioTrack.MODE_STREAM);
+        if (sunshineAudio.getState() != android.media.AudioTrack.STATE_INITIALIZED)
+            throw new IllegalStateException("AudioTrack no inicializado");
+    }
+
+    private int writeSunshinePcm(short[] samples) {
+        if (sunshineAudio.getPlayState() != android.media.AudioTrack.PLAYSTATE_PLAYING)
+            sunshineAudio.play();
+        return sunshineAudio.write(samples, 0, samples.length);
+    }
+    private int remoteButtons;
+    private int leftId=-1, rightId=-1, lx, ly, rx, ry;
+
     private native int probeMoonlight();
-    private native int directOmx(android.view.Surface surface, String url, int width, int height, int fps, int frames);
+    private native int directOmx(android.view.Surface surface, String url, int width, int height, int fps, int frames, int renderMode);
     private Thread directWorker;
     private String directSource;
-    private int directWidth, directHeight, directFps, directFrames;
+    private int directWidth, directHeight, directFps, directFrames, directRenderMode;
     private static final String TAG = "XperiaRemote";
     private final Handler clock = new Handler();
     private SurfaceHolder surface;
@@ -106,6 +139,7 @@ public final class RemoteActivity extends Activity implements SurfaceHolder.Call
         video.getHolder().setType(SurfaceHolder.SURFACE_TYPE_PUSH_BUFFERS);
         video.getHolder().addCallback(this);
         draw();
+        acceptSunshine(getIntent().getStringExtra("accept_sunshine"));
     }
 
     @Override protected void onNewIntent(Intent intent) {
@@ -113,6 +147,7 @@ public final class RemoteActivity extends Activity implements SurfaceHolder.Call
         setIntent(intent);
         loadIntent(intent);
         play();
+        acceptSunshine(intent.getStringExtra("accept_sunshine"));
     }
 
     private void loadIntent(Intent intent) {
@@ -122,6 +157,7 @@ public final class RemoteActivity extends Activity implements SurfaceHolder.Call
         directWidth = intent.getIntExtra("width", 640);
         directHeight = intent.getIntExtra("height", 360);
         directFps = intent.getIntExtra("fps", 30);
+        directRenderMode = intent.getIntExtra("render_mode", 0);
         directFrames = intent.getIntExtra("frames", 120);
         String requested = intent.getStringExtra("url");
         endpoint = null;
@@ -235,17 +271,81 @@ public final class RemoteActivity extends Activity implements SurfaceHolder.Call
         }
     }
 
+    // ADB-only setup channel. Video/audio/control never pass through this socket.
+    private void acceptSunshine(final String token) {
+        if (token == null || token.length() != 32) return;
+        new Thread(new Runnable() {
+            public void run() {
+                ServerSocket listener = null;
+                Socket peer = null;
+                try {
+                    listener = new ServerSocket(17745, 1, InetAddress.getByName("127.0.0.1"));
+                    listener.setSoTimeout(18000);
+                    peer = listener.accept();
+                    peer.setSoTimeout(5000);
+                    DataInputStream input = new DataInputStream(peer.getInputStream());
+                    byte[] supplied = new byte[32];
+                    input.readFully(supplied);
+                    if (!token.equals(new String(supplied, "UTF-8"))) return;
+                    int size = input.readInt();
+                    if (size < 1 || size > 4096) return;
+                    byte[] payload = new byte[size];
+                    input.readFully(payload);
+                    final JSONObject setup = new JSONObject(new String(payload, "UTF-8"));
+                    final int frames = setup.optInt("frames", 900);
+                    if (frames != 900 && frames != 1800) return;
+                    runOnUiThread(new Runnable() {
+                        public void run() {
+                            sunshine = setup;
+                            directSource = "sunshine://session";
+                            directWidth = 640; directHeight = 360; directFps = 30;
+                            directFrames = frames;
+                            directRenderMode = 0;
+                            diagnostics = false;
+                            play();
+                        }
+                    });
+                    peer.getOutputStream().write(1);
+                } catch (Exception error) {
+                    trace("session_config_error type=" + error.getClass().getSimpleName());
+                } finally {
+                    if (peer != null) try { peer.close(); } catch (Exception ignored) { }
+                    if (listener != null) try { listener.close(); } catch (Exception ignored) { }
+                }
+            }
+        }, "xperia-session-setup").start();
+    }
+
     private void runDirect(final android.view.Surface target) {
         if (directWorker != null && directWorker.isAlive()) return;
         final String source = directSource;
-        final int w = directWidth, h = directHeight, fps = directFps, frames = directFrames;
+        final JSONObject setup = sunshine;
+        final int w = directWidth, h = directHeight, fps = directFps, frames = directFrames, mode = directRenderMode;
         hidden = true;
         draw();
         directWorker = new Thread(new Runnable() {
             public void run() {
+                boolean session = false;
                 try {
                     System.loadLibrary("xperiadirect");
-                    final int decoded = directOmx(target, source, w, h, fps, frames);
+                    if (source.equals("sunshine://session")) {
+                        if (setup == null) return;
+                        System.loadLibrary("xperiamoonlight");
+                        startSunshineAudio();
+                        byte[] key = Base64.decode(setup.getString("key"), Base64.NO_WRAP);
+                        byte[] iv = Base64.decode(setup.getString("iv"), Base64.NO_WRAP);
+                        setup.remove("key");
+                        setup.remove("iv");
+                        int status = openSunshine(setup.getString("host"), setup.getString("appversion"),
+                            setup.getString("gfeversion"), setup.getString("url"),
+                            key, iv, setup.optInt("bitrate", 1500));
+                        java.util.Arrays.fill(key, (byte) 0);
+                        java.util.Arrays.fill(iv, (byte) 0);
+                        trace("sunshine native_start=" + status);
+                        if (status != 0) return;
+                        session = true;
+                    }
+                    final int decoded = directOmx(target, source, w, h, fps, frames, mode);
                     trace("direct exit=" + decoded);
                     runOnUiThread(new Runnable() {
                         public void run() {
@@ -256,6 +356,14 @@ public final class RemoteActivity extends Activity implements SurfaceHolder.Call
                     });
                 } catch (UnsatisfiedLinkError error) {
                     trace("direct link_error=" + error.getMessage());
+                } catch (Exception error) {
+                    trace("sunshine_config_error=" + error.getClass().getSimpleName());
+                } finally {
+                    if (session) closeSunshine();
+                    if (sunshineAudio != null) {
+                        sunshineAudio.release();
+                        sunshineAudio = null;
+                    }
                 }
             }
         }, "xperia-direct-omx");
@@ -289,6 +397,15 @@ public final class RemoteActivity extends Activity implements SurfaceHolder.Call
 
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
         int key = event.getKeyCode();
+        if (sunshine != null && directWorker != null && directWorker.isAlive()) {
+            int bit = controllerBit(key, event.getScanCode());
+            if (bit != 0) {
+                if (event.getAction() == KeyEvent.ACTION_DOWN) remoteButtons |= bit;
+                else remoteButtons &= ~bit;
+                sendSunshinePad();
+                return true;
+            }
+        }
         String name = key == 4 && event.getScanCode() == 305 ? "Círculo" : buttonName(key);
         if (name == null) return super.dispatchKeyEvent(event);
         boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
@@ -305,6 +422,39 @@ public final class RemoteActivity extends Activity implements SurfaceHolder.Call
             draw();
         }
         return true;
+    }
+
+    private void sendSunshinePad() {
+        try {
+            sunshinePad(remoteButtons, (remoteButtons & 0x100) == 0 ? 0 : 255,
+                (remoteButtons & 0x200) == 0 ? 0 : 255, lx, ly, rx, ry);
+        } catch (UnsatisfiedLinkError ignored) { }
+    }
+
+    private int controllerBit(int key, int scan) {
+        if (scan == 305) return 0x2000;
+        switch (key) {
+            case 19: return 1;
+            case 20: return 2;
+            case 21: return 4;
+            case 22: return 8;
+            case 23: case 96: return 0x1000;
+            case 97: return 0x2000;
+            case 99: return 0x4000;
+            case 100: return 0x8000;
+            case 102: return 0x100;
+            case 103: return 0x200;
+            case 108: return 0x10;
+            case 109: return 0x20;
+            default: return 0;
+        }
+    }
+
+    private int axis(float value, float min, float max) {
+        float normalized = normalize(value, min, max);
+        float zone = Math.max(0, Math.min(40, getIntent().getIntExtra("deadzone", 12))) / 100f;
+        if (Math.abs(normalized) <= zone) return 0;
+        return Math.round(Math.copySign((Math.abs(normalized)-zone)/(1f-zone), normalized)*32767f);
     }
 
     private String buttonName(int key) {
@@ -330,6 +480,25 @@ public final class RemoteActivity extends Activity implements SurfaceHolder.Call
         // generic-motion callback. Sony may dispatch it as a touch event.
         if ((event.getSource() & 0x00100008) != 0x00100008) {
             return super.dispatchTouchEvent(event);
+        }
+        if (sunshine != null && directWorker != null && directWorker.isAlive()) {
+            lx=ly=rx=ry=0;
+            int action=event.getAction() & MotionEvent.ACTION_MASK;
+            int removed=action == MotionEvent.ACTION_POINTER_UP ? event.getActionIndex() : -1;
+            int oldLeft=leftId, oldRight=rightId;
+            leftId=rightId=-1;
+            if (action != MotionEvent.ACTION_UP && action != MotionEvent.ACTION_CANCEL) {
+                for (int i=0; i<event.getPointerCount(); ++i) {
+                    if (i==removed) continue;
+                    int id=event.getPointerId(i);
+                    float x=event.getX(i), y=event.getY(i);
+                    boolean left=id==oldLeft || (id!=oldRight && x<502);
+                    if (left && leftId<0) { leftId=id; lx=axis(x,19,502); ly=axis(360-y,0,360); }
+                    if (!left && rightId<0) { rightId=id; rx=axis(x,502,985); ry=axis(360-y,0,360); }
+                }
+            }
+            sendSunshinePad();
+            return true;
         }
         if (!diagnostics) return true;
         StringBuilder text = new StringBuilder();
