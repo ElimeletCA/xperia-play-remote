@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — M9
+
+- Added on-device Sunshine server selection, authenticated PIN pairing, a game library with artwork and local stream startup. Desktop started on the R800x with USB unplugged.
+- Added an optional left-pad Y inversion, confirmed in Windows controller properties.
+
 ## v0.1.0-beta
 
 - First public preview, corresponding to the physically tested M7 client.

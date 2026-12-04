@@ -42,6 +42,8 @@ La beta termina después de **unas 1.800 unidades de vídeo**, cerca de un minut
 
 La compilación M8.1 desde el código fuente superó las 1.980 entregas al renderizador en una sesión de escritorio sin límite artificial. Consulta la [validación física](VALIDATION.md) y la [recuperación de Wi-Fi oculto](NETWORK_BENCHMARK.md).
 
+La compilación de desarrollo M9 permite añadir Sunshine por IPv4, emparejar por PIN y abrir Desktop desde el Xperia con el USB desconectado. La primera beta pública sigue usando la herramienta de la estación de trabajo. Consulta [la validación y los límites de M9](M9_AUTONOMY.md).
+
 ## Seguridad y contribuciones
 
 Usa el Xperia con Gingerbread en una LAN de confianza. Mantén Sunshine y ADB fuera de Internet, usa el emparejamiento autenticado y comprueba la suma de la APK. La herramienta guarda la identidad privada en `~/.xperia-remote/sunshine`. Mantén ese directorio, las claves de firma, las credenciales Wi-Fi y los identificadores del dispositivo fuera de los informes.
