@@ -43,6 +43,8 @@ def main():
         flags = ["-include", str(native/"moonlight_compat.h")] if source.suffix != ".S" else []
         if "nanors" in source.parts:
             flags += ["-DXPERIA_NANORS"]
+        if source.name == "RtpVideoQueue.c":
+            flags += ["-DFEC_VERBOSE"]
         if a.opus in source.parents:
             flags += ["-DOPUS_BUILD", "-DFIXED_POINT", "-DVAR_ARRAYS", "-DDISABLE_FLOAT_API"]
             for directory in ("", "celt", "silk", "silk/fixed"):

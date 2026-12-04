@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<title>Patrón de vídeo Xperia</title>
+<style>
+html,body{margin:0;background:#181818;color:white;text-align:center;font:18px system-ui}
+canvas{display:block;width:min(100vw,165vh);height:auto;margin:0 auto;image-rendering:pixelated}
+button{margin:.35rem;padding:.35rem .7rem}
+</style>
+<canvas id="pattern" width="854" height="480"></canvas>
+<button id="toggle">Pausar movimiento</button><button id="fill">Pantalla completa</button>
+<script>
+const canvas = document.querySelector('#pattern');
+const ctx = canvas.getContext('2d', { alpha: false });
+const toggle = document.querySelector('#toggle');
+let running = true;
+let last = -1;
+function draw(now) {
+  const frame = Math.floor(now * 30 / 1000);
+  if (running && frame !== last) {
+    last = frame;
+    ctx.fillStyle = '#12161b';
+    ctx.fillRect(0, 0, 854, 480);
+    const colors = ['#ddd', '#e6ce27', '#28d6d6', '#34b047', '#dd3fc4', '#dc3b3b', '#3d62d7'];
+    colors.forEach((color, i) => { ctx.fillStyle = color; ctx.fillRect(i * 122, 0, 122, 105); });
+    for (let x = 0; x < 24; x++) {
+      const left = (x * 39 + frame * 11) % 936 - 41;
+      ctx.fillStyle = x % 2 ? '#b5c9da' : '#f0923c';
+      ctx.fillRect(left, 154 + (x % 2) * 64, 34, 52);
+    }
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 54px monospace';
+    ctx.fillText(String(frame).padStart(6, '0'), 24, 335);
+    ctx.font = '22px monospace';
+    ctx.fillText('Xperia · 854 × 480 · escala y color', 24, 382);
+    for (let x = 0; x < 300; x += 4) ctx.fillRect(24 + x, 401, 2, 45);
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(1, 1, 852, 478);
+  }
+  requestAnimationFrame(draw);
+}
+toggle.onclick = () => {
+  running = !running;
+  toggle.textContent = running ? 'Pausar movimiento' : 'Reanudar movimiento';
+};
+document.querySelector('#fill').onclick = () => canvas.requestFullscreen();
+requestAnimationFrame(draw);
+</script>
+</html>

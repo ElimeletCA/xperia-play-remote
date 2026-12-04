@@ -22,8 +22,9 @@ clang --target=armv7a-linux-androideabi10 -marm -Os -ffreestanding -fPIC \
 clang --target=armv7a-linux-androideabi10 -marm -Os -ffreestanding -fPIC \
     -fno-stack-protector -nostdlib -shared -fuse-ld="$ELF_LLD" \
     -Wl,--hash-style=sysv,--no-undefined,-soname,libxperiapads.so \
+    --sysroot="${ANDROID_SYSROOT:?Set ANDROID_SYSROOT}" \
     -I"$here/native/include" -I"$ANDROID_NATIVE_HEADERS" -L"$ANDROID_ARM_LIBS" \
-    "$here/native/pads.c" -landroid -o "$out/dex/lib/armeabi-v7a/libxperiapads.so"
+    "$here/native/pads.c" -landroid -lc -o "$out/dex/lib/armeabi-v7a/libxperiapads.so"
 "$ANDROID_BUILD_TOOLS/aapt" package -f -M "$here/AndroidManifest.xml" -I "$ANDROID_JAR" -F "$out/unsigned.apk"
 (cd "$out/dex" && "$ANDROID_BUILD_TOOLS/aapt" add "$out/unsigned.apk" classes.dex lib/armeabi-v7a/libxperiaomx.so lib/armeabi-v7a/libxperiapads.so >/dev/null)
 if [ -n "${GINGERBREAD_HEADERS:-}" ]; then
@@ -39,7 +40,7 @@ if [ ! -f "$XPERIA_KEYSTORE" ]; then
         -storepass android -keypass android -alias xperia-debug -keyalg RSA -keysize 2048 \
         -validity 3650 -dname 'CN=Xperia Remote Debug'
 fi
-apk="$here/../artifacts/xperia-remote-m5.apk"
+apk="$here/../artifacts/xperia-remote-m6.apk"
 "$ANDROID_BUILD_TOOLS/apksigner" sign --ks "$XPERIA_KEYSTORE" --ks-key-alias xperia-debug \
     --ks-pass pass:android --key-pass pass:android --min-sdk-version 10 \
     --v1-signing-enabled true --v2-signing-enabled false --v3-signing-enabled false \

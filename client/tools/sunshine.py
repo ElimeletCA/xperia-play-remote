@@ -152,7 +152,7 @@ class Host:
         apps=self.request("applist",tls=pinned)
         return info, [(app.findtext("AppTitle"),app.findtext("ID")) for app in apps.findall("App")]
 
-    def launch(self,title,bitrate,frames):
+    def launch(self,title,bitrate,frames,resolution,slices):
         info,apps=self.app_list()
         match=[id for name,id in apps if name==title]
         if len(match)!=1 or not match[0].isdigit():
@@ -162,7 +162,8 @@ class Host:
         if running not in ("0", match[0]):
             raise ValueError("Sunshine tiene otra aplicación activa")
         command="resume" if running == match[0] else "launch"
-        response=self.request(command,dict(appid=match[0],mode="640x360x30",additionalStates=1,
+        width,height=(int(value) for value in resolution.split("x"))
+        response=self.request(command,dict(appid=match[0],mode=resolution+"x30",additionalStates=1,
             sops=0,rikey=key.hex(),rikeyid=int.from_bytes(iv[:4],"big",signed=True),
             hdrMode=0,localAudioPlayMode=0,surroundAudioInfo=196610,remoteControllersBitmap=1,
             gcmap=1,gcpersist=0,corever=1),tls=self.pinfile.read_bytes(),timeout=60)
@@ -171,7 +172,7 @@ class Host:
             raise ValueError("Sunshine no devolvió una URL de sesión válida")
         transfer(dict(host=self.ip,appversion=info.findtext("appversion"),
                       gfeversion=info.findtext("GfeVersion",""),url=url,
-                      bitrate=bitrate,frames=frames,
+                      bitrate=bitrate,frames=frames,width=width,height=height,slices=slices,
                       key=__import__("base64").b64encode(key).decode(),
                       iv=__import__("base64").b64encode(iv).decode()))
 
@@ -198,8 +199,10 @@ def main():
     parser.add_argument("host",type=ipaddress.IPv4Address)
     parser.add_argument("command",choices=("pair","list","launch"))
     parser.add_argument("--title",default="Desktop")
-    parser.add_argument("--bitrate",type=int,choices=(1000,1500,2000),default=1500)
-    parser.add_argument("--frames",type=int,choices=(900,1800),default=900)
+    parser.add_argument("--bitrate",type=int,choices=(1000,1500,2000,3000,4000,5000),default=2000)
+    parser.add_argument("--frames",type=int,default=900)
+    parser.add_argument("--resolution",choices=("640x360","854x480"),default="640x360")
+    parser.add_argument("--slices",type=int,choices=(1,4),default=1)
     parser.add_argument("--state",type=Path,default=Path.home()/".xperia-remote"/"sunshine")
     args=parser.parse_args()
     if not args.host.is_private or args.host.is_unspecified or args.host.is_link_local:
@@ -212,6 +215,8 @@ def main():
         print("Sunshine:",info.findtext("hostname"),"versión:",info.findtext("appversion"))
         for title,id in apps: print(id,title)
     else:
-        host.launch(args.title,args.bitrate,args.frames)
+        if not 120<=args.frames<=1800:
+            parser.error("--frames debe estar entre 120 y 1800")
+        host.launch(args.title,args.bitrate,args.frames,args.resolution,args.slices)
 if __name__=="__main__":
     main()

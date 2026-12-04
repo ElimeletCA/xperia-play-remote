@@ -31,6 +31,11 @@ static int64_t nowUs() {
     return int64_t(ts.tv_sec)*1000000 + ts.tv_nsec/1000;
 }
 
+static int compareTime(const void* lhs, const void* rhs) {
+    const int64_t a=*static_cast<const int64_t*>(lhs), b=*static_cast<const int64_t*>(rhs);
+    return (a>b)-(a<b);
+}
+
 #include "omx_trace.h"
 
 // This diagnostic endpoint serves HTTP/1.0 Annex B with AUDs and no chunking.
@@ -69,13 +74,16 @@ static FILE* openStream(const char* source) {
     return NULL;
 }
 
-typedef int (*ReceiveUnit)(void*,unsigned,uint64_t*);
+typedef int (*ReceiveUnit)(void*,unsigned,uint64_t*,uint64_t*);
+typedef void (*FinishInput)();
 
 class AnnexBSource : public MediaSource, public MediaBufferObserver {
 public:
-    AnnexBSource(FILE* file, int width, int height, int fps, int maxFrames, const sp<xperia::Trace>& trace, ReceiveUnit receive)
+    AnnexBSource(FILE* file, int width, int height, int fps, int maxFrames, const sp<xperia::Trace>& trace,
+                 ReceiveUnit receive, FinishInput finish)
         : received(0), submitted(0), inputReturned(0), mFile(file), mFormat(new MetaData),
-          mSize(0), mHaveNextAud(false), mEof(false), mActive(false), mFps(fps), mMax(maxFrames), mTrace(trace), mReceive(receive), mSourcePts(0) {
+          mSize(0), mHaveNextAud(false), mEof(false), mActive(false), mFps(fps), mMax(maxFrames), mTrace(trace),
+          mReceive(receive), mFinish(finish), mSourcePts(0), mAssembledAt(0), mPreviousPts(-1) {
         pthread_mutex_init(&mTimestamps, NULL);
         memset(mPts, 0, sizeof(mPts));
         memset(mAt, 0, sizeof(mAt));
@@ -121,19 +129,23 @@ public:
         MediaBuffer* buffer = new MediaBuffer(mSize);
         memcpy(buffer->data(), mUnit, mSize);
         buffer->set_range(0, mSize);
-        const int64_t pts = mReceive ? mSourcePts : (mFps == 30 ? submitted * 100000u / 3u : submitted * 50000u / 3u);
-        mTrace->record(pts, &xperia::Frame::received, ready);
+        int64_t pts = mReceive ? mSourcePts : (mFps == 30 ? submitted * 100000u / 3u : submitted * 50000u / 3u);
+        if (mReceive) {
+            if (pts<=mPreviousPts) pts=mPreviousPts+1;
+            mPreviousPts=pts;
+            mTrace->registerFrame(pts,mAssembledAt);
+        } else mTrace->record(pts, &xperia::Frame::received, ready);
         mTrace->record(pts, &xperia::Frame::read, nowUs());
         const unsigned slot = submitted & 127;
         {
             pthread_mutex_lock(&mTimestamps);
             mPts[slot] = pts;
-            mAt[slot] = nowUs();
+            mAt[slot] = mReceive ? mAssembledAt : nowUs();
             pthread_mutex_unlock(&mTimestamps);
         }
         buffer->meta_data()->setInt64(kKeyTime, pts);
         mSize = 0;
-        __sync_add_and_fetch(&submitted, 1);
+        if (__sync_add_and_fetch(&submitted, 1)==mMax && mFinish) mFinish();
         buffer->setObserver(this);
         buffer->add_ref();
         *out = buffer;
@@ -157,7 +169,7 @@ public:
 private:
     bool readUnit() {
         if (mReceive) {
-            int n=mReceive(mUnit,sizeof(mUnit),&mSourcePts);
+            int n=mReceive(mUnit,sizeof(mUnit),&mSourcePts,&mAssembledAt);
             if (n<=0) return false;
             mSize=n;
             __sync_add_and_fetch(&received,1);
@@ -199,7 +211,9 @@ private:
     int mFps, mMax;
     sp<xperia::Trace> mTrace;
     ReceiveUnit mReceive;
-    uint64_t mSourcePts;
+    FinishInput mFinish;
+    uint64_t mSourcePts, mAssembledAt;
+    int64_t mPreviousPts;
     pthread_mutex_t mTimestamps;
     int64_t mPts[128], mAt[128];
 };
@@ -276,17 +290,18 @@ Java_org_xperialegacy_remote_RemoteActivity_directOmx(JNIEnv* env, jobject,
     const bool moon = !strcmp(path,"sunshine://session");
     void* moonLib=moon ? dlopen("libxperiamoonlight.so",0) : NULL;
     ReceiveUnit receive=moonLib ? (ReceiveUnit)dlsym(moonLib,"xperiaReceiveUnit") : NULL;
+    FinishInput finish=moonLib ? (FinishInput)dlsym(moonLib,"xperiaFinishInput") : NULL;
     FILE* file = moon ? NULL : openStream(path);
     env->ReleaseStringUTFChars(uri, path);
     if (!file && !receive) { if (moonLib) dlclose(moonLib); RECORD("open failed errno=%d", errno); return ERROR_IO; }
     const int64_t begin = nowUs();
-    sp<xperia::Trace> trace = new xperia::Trace(fps);
-    sp<AnnexBSource> source = new AnnexBSource(file, width, height, fps, frames, trace, receive);
+    sp<xperia::Trace> trace = new xperia::Trace(fps,receive!=NULL);
+    sp<AnnexBSource> source = new AnnexBSource(file,width,height,fps,frames,trace,receive,finish);
     if (!source->prepare()) { if (file) fclose(file); if (moonLib) dlclose(moonLib); RECORD("missing SPS/PPS or AUD"); return ERROR_MALFORMED; }
     OMXClient client;
     status_t result = client.connect();
     if (result != OK) { if (file) fclose(file); if (moonLib) dlclose(moonLib); return result; }
-    sp<IOMX> tap = new xperia::Tap(client.interface(), trace, !moon && decodeOrder);
+    sp<xperia::Tap> tap = new xperia::Tap(client.interface(), trace, !moon && decodeOrder);
     sp<MediaSource> codec = OMXCodec::Create(tap, source->getFormat(),
             false, source, "OMX.qcom.video.decoder.avc", 0);
     if (codec == NULL) { client.disconnect(); if (file) fclose(file); if (moonLib) dlclose(moonLib); RECORD("create failed"); return NO_INIT; }
@@ -298,6 +313,9 @@ Java_org_xperialegacy_remote_RemoteActivity_directOmx(JNIEnv* env, jobject,
     sp<IOMXRenderer> renderer;
     int decoded=0, queued=0, returned=0, skipped=0, renderFailures=0, measured=0;
     int64_t total=0, worst=0, renderTotal=0, lastPts=-1, firstOutput=0;
+    int64_t liveLatencies[1800], firstDelivery=0, lastDelivery=0;
+    unsigned liveSamples=0;
+    int nextReport=receive ? 3*fps : fps;
     LatestRenderer worker(trace);
     const bool asyncRender=renderMode==2 && worker.start();
     while (result == OK && decoded < frames) {
@@ -309,7 +327,8 @@ Java_org_xperialegacy_remote_RemoteActivity_directOmx(JNIEnv* env, jobject,
             fmt->findInt32(kKeyWidth, &w);
             fmt->findInt32(kKeyHeight, &h);
             fmt->findInt32(kKeyColorFormat, &color);
-            RECORD("format width=%d height=%d color=0x%x", w,h,color);
+            RECORD("format width=%d height=%d color=0x%x target=%dx%d",w,h,color,width,height);
+            if (receive) tap->reportCrop();
             renderer.clear();
             IPCThreadState::self()->flushCommands();
             if (renderMode != 1 && surface != NULL && w > 0 && h > 0)
@@ -341,16 +360,23 @@ Java_org_xperialegacy_remote_RemoteActivity_directOmx(JNIEnv* env, jobject,
                 int64_t renderStart=nowUs();
                 trace->record(pts,&xperia::Frame::renderBegin,renderStart);
                 renderer->render((IOMX::buffer_id)id);
-                renderTotal+=nowUs()-renderStart;
-                trace->record(pts, &xperia::Frame::rendered, nowUs());
+                lastDelivery=nowUs();
+                if (!firstDelivery) firstDelivery=lastDelivery;
+                renderTotal+=lastDelivery-renderStart;
+                trace->record(pts, &xperia::Frame::rendered, lastDelivery);
+                if (receive && at && lastDelivery>=at && decoded>30 && decoded<=frames-30)
+                    liveLatencies[liveSamples++]=lastDelivery-at;
                 ++queued;
             } else ++skipped;
         }
         buffer->release();
         ++returned;
         trace->record(lastPts, &xperia::Frame::released, nowUs());
-        if (decoded && (decoded == fps || decoded == 2*fps || decoded == 3*fps || decoded == frames)) RECORD("sample rx=%d in=%d decoded=%d queued=%d pts_us=%lld",
-            source->received,source->submitted,decoded,queued,(long long)lastPts);
+        if (decoded && (decoded==nextReport || decoded==frames)) {
+            RECORD("sample rx=%d in=%d decoded=%d queued=%d pts_us=%lld",
+                source->received,source->submitted,decoded,queued,(long long)lastPts);
+            nextReport=receive ? nextReport+3*fps : (decoded<3*fps ? nextReport+fps : frames);
+        }
     }
     if (asyncRender) {
         worker.finish();
@@ -372,7 +398,19 @@ Java_org_xperialegacy_remote_RemoteActivity_directOmx(JNIEnv* env, jobject,
            result,stopped,(long long)(firstOutput ? firstOutput-begin : 0),
            (long long)(firstOutput ? finished-firstOutput : 0),measured,(long long)total,
            (long long)worst,(long long)renderTotal,(long long)lastPts);
-    // Sunshine timestamps need not fall on the synthetic clip's fixed frame grid.
-    if (!receive) trace->report(decoded);
+    trace->report(decoded);
+    if (receive) {
+        RECORD("live_render rendered=%d render_span_us=%lld",queued,(long long)(lastDelivery-firstDelivery));
+        if (liveSamples) {
+            qsort(liveLatencies,liveSamples,sizeof(int64_t),compareTime);
+            double sum=0;
+            for (unsigned i=0;i<liveSamples;++i) sum+=static_cast<int>(liveLatencies[i]);
+            RECORD("live_latency origin=assembled_au target=render_return samples=%u min_us=%lld median_us=%lld p95_us=%lld max_us=%lld mean_us=%lld",
+                liveSamples,(long long)liveLatencies[0],
+                (long long)((liveLatencies[(liveSamples-1)/2]+liveLatencies[liveSamples/2])/2),
+                (long long)liveLatencies[(95*liveSamples+99)/100-1],(long long)liveLatencies[liveSamples-1],
+                (long long)static_cast<int>(sum/liveSamples));
+        }
+    }
     return decoded;
 }

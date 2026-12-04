@@ -76,8 +76,9 @@ public final class NativePads extends NativeActivity {
 
     public void reportReady() { Log.i(TAG, "native_input ready"); }
 
-    public void reportKey(int code, int scan, int action) {
+    public boolean reportKey(int code, int scan, int action) {
         int bit = button(code, scan);
+        if (bit == 0) return false;
         if (action == 0) buttons |= bit;
         else buttons &= ~bit;
         dirty = true;
@@ -86,6 +87,7 @@ public final class NativePads extends NativeActivity {
         if (code == 109 && action == 0 && panel != null) {
             panel.post(new Runnable() { public void run() { finish(); } });
         }
+        return true;
     }
 
     private int button(int code, int scan) {

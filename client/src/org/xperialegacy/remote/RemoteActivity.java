@@ -1,6 +1,6 @@
 package org.xperialegacy.remote;
 
-import android.app.Activity;
+import android.app.NativeActivity;
 import android.content.Intent;
 import android.graphics.Color;
 import android.media.MediaPlayer;
@@ -25,10 +25,10 @@ import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 
-public final class RemoteActivity extends Activity implements SurfaceHolder.Callback {
+public final class RemoteActivity extends NativeActivity implements SurfaceHolder.Callback {
     private native long probeOmx();
     private native int openSunshine(String host, String version, String gfe, String rtsp, byte[] key, byte[] iv,
-        int bitrate);
+        int bitrate, int width, int height, int slices);
     private native void closeSunshine();
     private native void sunshinePad(int buttons, int lt, int rt, int lx, int ly, int rx, int ry);
     private JSONObject sunshine;
@@ -98,6 +98,8 @@ public final class RemoteActivity extends Activity implements SurfaceHolder.Call
 
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
+        // Keep NativeActivity's input queue and let the Java SurfaceView own video.
+        getWindow().takeSurface(null);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         FrameLayout layout = new FrameLayout(this);
         SurfaceView video = new SurfaceView(this);
@@ -294,12 +296,15 @@ public final class RemoteActivity extends Activity implements SurfaceHolder.Call
                     input.readFully(payload);
                     final JSONObject setup = new JSONObject(new String(payload, "UTF-8"));
                     final int frames = setup.optInt("frames", 900);
-                    if (frames != 900 && frames != 1800) return;
+                    if (frames < 120 || frames > 1800) return;
+                    final int width = setup.optInt("width", 640);
+                    final int height = setup.optInt("height", 360);
+                    if (!((width == 640 && height == 360) || (width == 854 && height == 480))) return;
                     runOnUiThread(new Runnable() {
                         public void run() {
                             sunshine = setup;
                             directSource = "sunshine://session";
-                            directWidth = 640; directHeight = 360; directFps = 30;
+                            directWidth = width; directHeight = height; directFps = 30;
                             directFrames = frames;
                             directRenderMode = 0;
                             diagnostics = false;
@@ -342,7 +347,7 @@ public final class RemoteActivity extends Activity implements SurfaceHolder.Call
                         setup.remove("iv");
                         int status = openSunshine(setup.getString("host"), setup.getString("appversion"),
                             setup.getString("gfeversion"), setup.getString("url"),
-                            key, iv, setup.optInt("bitrate", 1500));
+                            key, iv, setup.optInt("bitrate", 1500), w, h, setup.optInt("slices", 1));
                         java.util.Arrays.fill(key, (byte) 0);
                         java.util.Arrays.fill(iv, (byte) 0);
                         trace("sunshine native_start=" + status);
@@ -400,22 +405,33 @@ public final class RemoteActivity extends Activity implements SurfaceHolder.Call
     }
 
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
-        int key = event.getKeyCode();
+        return handleKey(event.getKeyCode(),event.getScanCode(),event.getAction(),event.getRepeatCount())
+            || super.dispatchKeyEvent(event);
+    }
+
+    public void reportReady() { trace("native_stream_input ready"); }
+
+    public boolean reportKey(int key, int scan, int action) {
+        return handleKey(key,scan,action,0);
+    }
+
+    private boolean handleKey(int key, int scan, int action, int repeat) {
         if (sunshine != null && directWorker != null && directWorker.isAlive()) {
-            int bit = controllerBit(key, event.getScanCode());
+            int bit = controllerBit(key, scan);
             if (bit != 0) {
-                if (event.getAction() == KeyEvent.ACTION_DOWN) remoteButtons |= bit;
-                else remoteButtons &= ~bit;
-                sendSunshinePad();
+                int previous = remoteButtons;
+                if (action == KeyEvent.ACTION_DOWN) remoteButtons |= bit;
+                else if (action == KeyEvent.ACTION_UP) remoteButtons &= ~bit;
+                if (previous != remoteButtons) sendSunshinePad();
                 return true;
             }
         }
-        String name = key == 4 && event.getScanCode() == 305 ? "Círculo" : buttonName(key);
-        if (name == null) return super.dispatchKeyEvent(event);
-        boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
-        if (event.getRepeatCount() == 0) {
+        String name = key == 4 && scan == 305 ? "Círculo" : buttonName(key);
+        if (name == null) return false;
+        boolean down = action == KeyEvent.ACTION_DOWN;
+        if (repeat == 0) {
             buttons = name + (down ? " ↓" : " ↑");
-            trace("key code=" + key + " scan=" + event.getScanCode() + " action=" + event.getAction());
+            trace("key code=" + key + " scan=" + scan + " action=" + action);
             if (down) {
                 if (key == 109) diagnostics = !diagnostics;
                 else if (key == 108 && diagnostics) startActivity(new Intent(this, NativePads.class));
@@ -426,6 +442,25 @@ public final class RemoteActivity extends Activity implements SurfaceHolder.Call
             draw();
         }
         return true;
+    }
+
+    public void reportPads(int action,int source,int first,float x1,float y1,
+                           int second,float x2,float y2,int active) {
+        if (sunshine == null || directWorker == null || !directWorker.isAlive()) return;
+        int oldLeft=leftId, oldRight=rightId;
+        int oldLx=lx, oldLy=ly, oldRx=rx, oldRy=ry;
+        leftId=rightId=-1;
+        lx=ly=rx=ry=0;
+        if (active>0) applyPad(first,x1,y1,oldLeft,oldRight);
+        if (active>1) applyPad(second,x2,y2,oldLeft,oldRight);
+        if (active==2 && (action&255)!=2) trace("stream_pad_dual action="+action);
+        if (lx!=oldLx || ly!=oldLy || rx!=oldRx || ry!=oldRy) sendSunshinePad();
+    }
+
+    private void applyPad(int id,float x,float y,int oldLeft,int oldRight) {
+        boolean left=id==oldLeft || (id!=oldRight && x<502);
+        if (left && leftId<0) { leftId=id; lx=axis(x,19,502); ly=axis(360-y,0,360); }
+        else if (!left && rightId<0) { rightId=id; rx=axis(x,502,985); ry=axis(360-y,0,360); }
     }
 
     private void sendSunshinePad() {

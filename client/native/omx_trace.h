@@ -14,12 +14,12 @@ namespace xperia {
 using namespace android;
 
 struct Frame {
-    int64_t received, read, empty, emptyDone, fillDone, output, renderBegin, rendered, released;
+    int64_t pts, received, read, empty, emptyDone, fillDone, output, renderBegin, rendered, released;
     unsigned inFlight;
 };
 class Trace : public RefBase {
 public:
-    explicit Trace(int rate) : fps(rate), flight(0), maxFlight(0), emptyCount(0),
+    Trace(int rate,bool live) : fps(rate), live(live), registered(0), flight(0), maxFlight(0), emptyCount(0),
         inputCallbacks(0), outputCallbacks(0) {
         pthread_mutex_init(&lock, NULL);
         memset(frames, 0, sizeof(frames));
@@ -27,9 +27,27 @@ public:
     }
     ~Trace() { pthread_mutex_destroy(&lock); }
     Frame *byPts(int64_t pts) {
+        if (live) {
+            unsigned low=0, high=registered;
+            while (low<high) {
+                unsigned middle=(low+high)/2;
+                if (frames[middle].pts<pts) low=middle+1;
+                else high=middle;
+            }
+            return low<registered && frames[low].pts==pts ? frames+low : NULL;
+        }
         if (pts < 0 || pts > 31000000) return NULL;
         unsigned i = (unsigned(pts/1000)*fps + 500)/1000;
         return i < 900 ? frames+i : NULL;
+    }
+    void registerFrame(int64_t pts, int64_t assembled) {
+        if (!live) return;
+        pthread_mutex_lock(&lock);
+        if (registered<kCapacity) {
+            frames[registered].pts=pts;
+            frames[registered++].received=assembled;
+        }
+        pthread_mutex_unlock(&lock);
     }
     void record(int64_t pts, int64_t Frame::*field, int64_t t) {
         pthread_mutex_lock(&lock);
@@ -61,7 +79,7 @@ public:
         } else if (msg.type == omx_message::FILL_BUFFER_DONE && msg.u.extended_buffer_data.range_length) {
             ++outputCallbacks;
             Frame *f=byPts(msg.u.extended_buffer_data.timestamp);
-            if (f) { f->fillDone=t; if (flight) --flight; }
+            if (f && !f->fillDone) { f->fillDone=t; if (flight) --flight; }
         }
         pthread_mutex_unlock(&lock);
     }
@@ -70,6 +88,14 @@ public:
         __android_log_print(ANDROID_LOG_INFO,"XperiaOMX","binder_counts empty=%u ebd=%u fbd=%u max_inflight=%u",
                             emptyCount,inputCallbacks,outputCallbacks,maxFlight);
         // Exclude startup and drain; use only complete records with matched PTS.
+        if (live) {
+            reportStage("au_queue", &Frame::received,&Frame::read);
+            reportStage("omx_etb_fbd", &Frame::empty,&Frame::fillDone);
+            reportStage("fbd_to_read", &Frame::fillDone,&Frame::output);
+            reportStage("binder_render", &Frame::renderBegin,&Frame::rendered);
+            pthread_mutex_unlock(&lock);
+            return;
+        }
         int first=fps/2, end=count-fps;
         for (int i=first;i<end && i<900;++i) {
             const Frame& f=frames[i];
@@ -82,8 +108,27 @@ public:
         pthread_mutex_unlock(&lock);
     }
 private:
+    static const unsigned kCapacity=1800;
+
+    void reportStage(const char* name, int64_t Frame::*start, int64_t Frame::*end) {
+        int64_t values[kCapacity];
+        unsigned n=0;
+        for (unsigned i=30;i+30<registered;++i) {
+            const Frame& f=frames[i];
+            if (f.*start && f.*end>=f.*start) values[n++]=f.*end-f.*start;
+        }
+        if (!n) return;
+        qsort(values,n,sizeof(int64_t),compareTime);
+        __android_log_print(ANDROID_LOG_INFO,"XperiaOMX",
+            "live_stage name=%s samples=%u min_us=%lld median_us=%lld p95_us=%lld max_us=%lld",name,n,
+            (long long)values[0],(long long)((values[(n-1)/2]+values[n/2])/2),
+            (long long)values[(95*n+99)/100-1],(long long)values[n-1]);
+    }
+
     const int fps;
-    Frame frames[900];
+    const bool live;
+    unsigned registered;
+    Frame frames[kCapacity];
     struct { IOMX::buffer_id id; int64_t pts; } pending[64];
     pthread_mutex_t lock;
     unsigned flight,maxFlight,emptyCount,inputCallbacks,outputCallbacks;
@@ -104,11 +149,12 @@ private:
 class Tap : public BnOMX {
 public:
     Tap(const sp<IOMX>& real,const sp<Trace>& trace,bool decodeOrder)
-        : target(real), log(trace), ports(0), decodeOrder(decodeOrder) {}
+        : target(real), log(trace), ports(0), decodeOrder(decodeOrder), decoder(0) {}
     bool livesLocally(pid_t pid) { return target->livesLocally(pid); }
     status_t listNodes(List<ComponentInfo>* list) { return target->listNodes(list); }
     status_t allocateNode(const char* name,const sp<IOMXObserver>& observer,node_id* node) {
         status_t result=target->allocateNode(name,new Observer(observer,log),node);
+        if (result==OK) decoder=*node;
         if (result != OK || !decodeOrder || strcmp(name,"OMX.qcom.video.decoder.avc")) return result;
         // Qualcomm QOMX_VIDEO_DECODER_PICTURE_ORDER, verified against this firmware.
         struct {
@@ -127,7 +173,17 @@ public:
         if (result != OK) target->freeNode(*node);
         return result;
     }
-    status_t freeNode(node_id node) { return target->freeNode(node); }
+    status_t freeNode(node_id node) { decoder=0; return target->freeNode(node); }
+    void reportCrop() {
+        OMX_CONFIG_RECTTYPE crop={};
+        crop.nSize=sizeof(crop);
+        crop.nVersion.s.nVersionMajor=1;
+        crop.nVersion.s.nVersionMinor=1;
+        crop.nPortIndex=1;
+        status_t result=target->getConfig(decoder,OMX_IndexConfigCommonOutputCrop,&crop,sizeof(crop));
+        __android_log_print(ANDROID_LOG_INFO,"XperiaOMX",
+            "output_crop status=%d left=%ld top=%ld width=%lu height=%lu",result,crop.nLeft,crop.nTop,crop.nWidth,crop.nHeight);
+    }
     status_t sendCommand(node_id n, OMX_COMMANDTYPE c, OMX_S32 p) { return target->sendCommand(n,c,p); }
     status_t getParameter(node_id n, OMX_INDEXTYPE i, void* p,size_t s) {
         status_t result=target->getParameter(n,i,p,s);
@@ -136,6 +192,12 @@ public:
             ++ports;
             __android_log_print(ANDROID_LOG_INFO,"XperiaOMX",
                 "port index=%lu min=%lu actual=%lu bytes=%lu",d->nPortIndex,d->nBufferCountMin,d->nBufferCountActual,d->nBufferSize);
+            if (d->nPortIndex==1 && d->eDomain==OMX_PortDomainVideo) {
+                const OMX_VIDEO_PORTDEFINITIONTYPE& v=d->format.video;
+                __android_log_print(ANDROID_LOG_INFO,"XperiaOMX",
+                    "port_layout width=%lu height=%lu stride=%ld slice_height=%lu color=0x%x",
+                    v.nFrameWidth,v.nFrameHeight,v.nStride,v.nSliceHeight,v.eColorFormat);
+            }
         }
         return result;
     }
@@ -161,6 +223,7 @@ private:
     sp<Trace> log;
     unsigned ports;
     const bool decodeOrder;
+    node_id decoder;
 };
 }
 #endif
