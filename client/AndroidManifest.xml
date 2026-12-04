@@ -2,6 +2,7 @@
     package="org.xperialegacy.remote" android:versionCode="6" android:versionName="0.7-dev">
     <uses-sdk android:minSdkVersion="10" android:targetSdkVersion="10" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.GET_TASKS" />
     <application android:label="Xperia Remote" android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" android:debuggable="false">
         <activity android:name=".RemoteActivity" android:screenOrientation="landscape"
             android:configChanges="keyboard|keyboardHidden|orientation"
@@ -16,6 +17,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <service android:name=".SliderService" android:exported="false" />
         <activity android:name=".NativePads" android:screenOrientation="landscape"
             android:configChanges="keyboard|keyboardHidden|orientation" android:exported="true">
             <meta-data android:name="android.app.lib_name" android:value="xperiapads" />

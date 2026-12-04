@@ -2,11 +2,7 @@ package org.xperialegacy.remote;
 
 import android.app.AlertDialog;
 import android.app.ListActivity;
-import android.content.BroadcastReceiver;
-import android.content.Context;
 import android.content.Intent;
-import android.content.IntentFilter;
-import android.content.res.Configuration;
 import android.os.Bundle;
 import android.view.View;
 import android.widget.ArrayAdapter;
@@ -31,22 +27,9 @@ public final class ServerActivity extends ListActivity {
     private SunshineClient activeServer;
     private SunshineClient.Entry activeApp;
     private int reconnects;
-    private int previousKeyboard;
-    private boolean foreground;
-    private final BroadcastReceiver sliderProbe = new BroadcastReceiver() {
-        @Override public void onReceive(Context context, Intent intent) {
-            int current = getResources().getConfiguration().hardKeyboardHidden;
-            if (current == previousKeyboard) return;
-            android.util.Log.i("XperiaSlider", "hardKeyboardHidden=" + current + " foreground=" + foreground);
-            previousKeyboard = current;
-        }
-    };
-
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         setTitle("Sunshine servers");
-        previousKeyboard = getResources().getConfiguration().hardKeyboardHidden;
-        registerReceiver(sliderProbe, new IntentFilter(Intent.ACTION_CONFIGURATION_CHANGED));
         for (Map.Entry<String, ?> entry : getSharedPreferences("servers", MODE_PRIVATE).getAll().entrySet()) {
             if (entry.getValue() instanceof String) servers.put(entry.getKey(), (String) entry.getValue());
         }
@@ -132,11 +115,28 @@ public final class ServerActivity extends ListActivity {
     private void settings() {
         final boolean inverted = getPreferences(MODE_PRIVATE).getBoolean("invertLeftY", false);
         new AlertDialog.Builder(this).setTitle("Settings")
-            .setItems(new String[] {"Video profile", "Left pad Y: " + (inverted ? "Inverted" : "Normal")},
+            .setItems(new String[] {"Video profile", "Left pad Y: " + (inverted ? "Inverted" : "Normal"), "Slider"},
                 new android.content.DialogInterface.OnClickListener() {
                     @Override public void onClick(android.content.DialogInterface dialog, int selected) {
                         if (selected == 0) selectProfile();
-                        else getPreferences(MODE_PRIVATE).edit().putBoolean("invertLeftY", !inverted).apply();
+                        else if (selected == 1) getPreferences(MODE_PRIVATE).edit().putBoolean("invertLeftY", !inverted).apply();
+                        else sliderSettings();
+                    }
+                }).setNegativeButton("Back", null).show();
+    }
+
+    private void sliderSettings() {
+        new AlertDialog.Builder(this).setTitle("Slide open from Android Home")
+            .setSingleChoiceItems(new String[] {"Keep Sony behavior", "Open Xperia Remote"},
+                SliderService.enabled(this) ? 1 : 0, new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface dialog, int selected) {
+                        SliderService.setEnabled(ServerActivity.this, selected == 1);
+                        dialog.dismiss();
+                        if (selected == 1) {
+                            new AlertDialog.Builder(ServerActivity.this).setMessage(
+                                "Turn off automatic opening in the Sony Xperia PLAY launcher settings to avoid both apps opening.")
+                                .setPositiveButton("OK", null).show();
+                        }
                     }
                 }).setNegativeButton("Back", null).show();
     }
@@ -346,18 +346,7 @@ public final class ServerActivity extends ListActivity {
         first.requestFocus();
     }
 
-    @Override protected void onResume() {
-        super.onResume();
-        foreground = true;
-    }
-
-    @Override protected void onPause() {
-        foreground = false;
-        super.onPause();
-    }
-
     @Override protected void onDestroy() {
-        unregisterReceiver(sliderProbe);
         closed = true;
         if (worker != null) worker.interrupt();
         super.onDestroy();

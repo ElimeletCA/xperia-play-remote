@@ -26,9 +26,9 @@ The M9 APK installed on the stock R800x. Adding the server by private IP and ent
 
 La APK M9 se instaló en el R800x original. Funcionaron la adición por IPv4 privada y el PIN generado por el teléfono. La app obtuvo la biblioteca autenticada y descargó la carátula de Desktop. Con el USB físicamente desconectado, el usuario pulsó Cruz sobre Play y confirmó que abrió Desktop. También confirmó que la opción de inversión corrigió el eje Y izquierdo en las propiedades del mando de Windows.
 
-Discovery found no candidate on the test LAN. Automatic reconnection after a link failure still needs a physical test. Forza, the slider, Windows lock-screen behavior and a supervised prolonged session also remain pending.
+Discovery found no candidate on the test LAN. Automatic reconnection after a link failure still needs a physical test. Opening the slider from unlocked Android Home now opens Xperia Remote when configured. Reboot behavior, an active stream, Windows lock-screen behavior and a supervised prolonged session remain pending. Final Fantasy VII is the physical game sample for this milestone.
 
-La búsqueda no encontró candidatos en la LAN de prueba. Aún falta probar físicamente la reconexión tras un corte, Forza, el deslizador, el bloqueo de Windows y una sesión prolongada supervisada.
+La búsqueda no encontró candidatos en la LAN de prueba. Aún falta probar físicamente la reconexión tras un corte, el bloqueo de Windows y una sesión prolongada supervisada. La apertura del deslizador desde Inicio con el teléfono desbloqueado ya abre Xperia Remote cuando se configura. Queda probarla tras reiniciar y durante una sesión activa. Final Fantasy VII es la prueba física de juego de esta fase.
 
 The first desktop window after restarting the M8.1 stream measured 288 ms median and 329 ms at p95 with the same production profile. Compare the same game scene after a restart before attributing the improvement to the restart itself. The development Settings screen also offers a reversible left-pad Y inversion. The default and the right pad remain as before.
 
