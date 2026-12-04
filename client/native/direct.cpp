@@ -268,7 +268,8 @@ private:
 
 extern "C" JNIEXPORT jint JNICALL
 Java_org_xperialegacy_remote_RemoteActivity_directOmx(JNIEnv* env, jobject,
-        jobject surfaceObject, jstring uri, jint width, jint height, jint fps, jint frames, jint renderMode) {
+        jobject surfaceObject, jstring uri, jint width, jint height, jint fps, jint frames, jint renderMode,
+        jboolean decodeOrder) {
     if (width <= 0 || height <= 0 || (fps != 30 && fps != 60) || frames <= 0 || frames > 1800)
         return BAD_VALUE;
     const char* path = env->GetStringUTFChars(uri, NULL);
@@ -285,7 +286,7 @@ Java_org_xperialegacy_remote_RemoteActivity_directOmx(JNIEnv* env, jobject,
     OMXClient client;
     status_t result = client.connect();
     if (result != OK) { if (file) fclose(file); if (moonLib) dlclose(moonLib); return result; }
-    sp<IOMX> tap = new xperia::Tap(client.interface(), trace);
+    sp<IOMX> tap = new xperia::Tap(client.interface(), trace, !moon && decodeOrder);
     sp<MediaSource> codec = OMXCodec::Create(tap, source->getFormat(),
             false, source, "OMX.qcom.video.decoder.avc", 0);
     if (codec == NULL) { client.disconnect(); if (file) fclose(file); if (moonLib) dlclose(moonLib); RECORD("create failed"); return NO_INIT; }

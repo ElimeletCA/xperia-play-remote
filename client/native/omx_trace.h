@@ -103,11 +103,29 @@ private:
 
 class Tap : public BnOMX {
 public:
-    Tap(const sp<IOMX>& real,const sp<Trace>& trace): target(real), log(trace), ports(0) {}
+    Tap(const sp<IOMX>& real,const sp<Trace>& trace,bool decodeOrder)
+        : target(real), log(trace), ports(0), decodeOrder(decodeOrder) {}
     bool livesLocally(pid_t pid) { return target->livesLocally(pid); }
     status_t listNodes(List<ComponentInfo>* list) { return target->listNodes(list); }
     status_t allocateNode(const char* name,const sp<IOMXObserver>& observer,node_id* node) {
-        return target->allocateNode(name,new Observer(observer,log),node);
+        status_t result=target->allocateNode(name,new Observer(observer,log),node);
+        if (result != OK || !decodeOrder || strcmp(name,"OMX.qcom.video.decoder.avc")) return result;
+        // Qualcomm QOMX_VIDEO_DECODER_PICTURE_ORDER, verified against this firmware.
+        struct {
+            OMX_U32 size;
+            OMX_VERSIONTYPE version;
+            OMX_U32 port;
+            OMX_U32 pictureOrder;
+        } order={};
+        order.size=sizeof(order);
+        order.version.s.nVersionMajor=1;
+        order.version.s.nVersionMinor=1;
+        order.port=1;
+        order.pictureOrder=2;
+        result=target->setParameter(*node,static_cast<OMX_INDEXTYPE>(0x7f000010),&order,sizeof(order));
+        __android_log_print(ANDROID_LOG_INFO,"XperiaOMX","qcom_decode_order status=%d",result);
+        if (result != OK) target->freeNode(*node);
+        return result;
     }
     status_t freeNode(node_id node) { return target->freeNode(node); }
     status_t sendCommand(node_id n, OMX_COMMANDTYPE c, OMX_S32 p) { return target->sendCommand(n,c,p); }
@@ -142,6 +160,7 @@ private:
     sp<IOMX> target;
     sp<Trace> log;
     unsigned ports;
+    const bool decodeOrder;
 };
 }
 #endif

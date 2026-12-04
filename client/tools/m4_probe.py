@@ -25,7 +25,11 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--file", type=Path)
     parser.add_argument("--render-mode", type=int, choices=(0, 1, 2), default=0)
+    parser.add_argument("--decode-order", action="store_true",
+                        help="Qualcomm decode order for the controlled baseline 480p30 stream")
     args = parser.parse_args()
+    if args.decode_order and (args.profile != "480p30" or args.file):
+        parser.error("--decode-order requires the generated 480p30 stream")
     resolution, fps, _ = PROFILES[args.profile]
     width, height = resolution.split("x")
     count = fps * 4
@@ -33,7 +37,8 @@ def main():
     if before >= 450:
         raise SystemExit("Prueba omitida: batería a 45 °C o más")
     log = {"profile": args.profile, "mode": "file" if args.file else "wifi",
-           "render_mode": args.render_mode, "temperature_before_tenths_c": before, "samples": [], "server": []}
+           "render_mode": args.render_mode, "decode_order": args.decode_order,
+           "temperature_before_tenths_c": before, "samples": [], "server": []}
     host = None
     server = None
     handler_thread = None
@@ -98,7 +103,8 @@ def main():
             launch = shell(f"am start -W -f 0x34000000 -d xperia://m4/{time.monotonic_ns()} "
                            "-n org.xperialegacy.remote/.RemoteActivity "
                            f"--es direct {source} --ei width {width} --ei height {height} "
-                           f"--ei fps {fps} --ei frames {count} --ei render_mode {args.render_mode}")
+                           f"--ei fps {fps} --ei frames {count} --ei render_mode {args.render_mode}"
+                           f" --ez decode_order {'true' if args.decode_order else 'false'}")
             log["launch"] = launch.replace(host, "[Mac]") if host else launch
             start = time.monotonic()
             for due in (1, 2, 3, 4, 5, 7, 9, 12):

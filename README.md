@@ -2,7 +2,7 @@
 
 Investigación para reutilizar un Sony Ericsson Xperia Play con el táctil principal averiado según su propietario. El objetivo principal es jugar Forza Horizon 5 por la red local, con Windows 11 y la RX 6800 como anfitrión y el Xperia como consola portátil con sus controles originales. El proyecto también estudia usos que funcionan con requisitos mucho menores, como un mando por red y un banco de pruebas de entradas.
 
-**Estado al 3 de diciembre de 2026.** El Xperia ya responde por ADB en Android. Se identificó como R800x con Android 2.3.3 (API 10), compilación 3.0.1.E.0.88 y ABI ARMv7. El firmware contiene la pila Qualcomm H.264. Los dos pads del mando registraron movimiento simultáneo. La primera prueba de streaming sigue condicionada a verificar reproducción y latencia. El objetivo inicial es 640 × 360, 30 FPS y 1–2 Mbps. Coste estimado US$0 con los equipos y la red disponibles.
+**Estado al 3 de diciembre de 2026.** El Xperia ya responde por ADB en Android. Se identificó como R800x con Android 2.3.3 (API 10), compilación 3.0.1.E.0.88 y ABI ARMv7. El firmware contiene la pila Qualcomm H.264. Los dos pads del mando registraron movimiento simultáneo. Sunshine Desktop ya entregó vídeo H.264 a la superficie del Xperia. La cadencia de LCD y la latencia interactiva siguen pendientes. El objetivo inicial es 640 × 360, 30 FPS y 1–2 Mbps. Coste estimado US$0 con los equipos y la red disponibles.
 
 | Documento | Contenido |
 |---|---|
@@ -24,3 +24,5 @@ La prueba local H.264 verificó el uso de VIDC en seis archivos, hasta 720p60 de
 **M3.** Xperia Remote está instalada y recibió H.264 en vivo por Wi‑Fi. [APK e implementación](CLIENT_PROTOTYPE.md) · [Métricas](STREAMING_METRICS.md)
 
 **M4.** [Backend Qualcomm directo y preparación de Sunshine](BACKEND_OMX_M4.md) · [APK M4](artifacts/xperia-remote-m4.apk)
+
+**M5.** [Sunshine Desktop y desglose de latencia Qualcomm](M5_SUNSHINE.md) · [APK M5](artifacts/xperia-remote-m5.apk)
