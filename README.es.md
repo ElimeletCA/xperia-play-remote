@@ -1,6 +1,6 @@
 # Xperia Remote
 
-[English](README.md) · [Primera beta](https://github.com/ElimeletCA/xperia-play-remote/releases/tag/v0.1.0-beta) · [Compilación](BUILD.md)
+[English](README.md) · [Primera beta](https://github.com/ElimeletCA/xperia-play-remote/releases/tag/v0.1.0-beta) · [Compilación](BUILD.md) · [Diagnóstico del deslizador original](SLIDER.md)
 
 Xperia Remote recupera un Sony Ericsson Xperia Play de 2011 con el táctil frontal averiado y lo convierte en un cliente portátil para transmitir juegos de PC. Conserva Android 2.3.3, los botones, los dos pads originales y el decodificador Qualcomm H.264. El objetivo es volver a usar el equipo para jugar por la red local con su software y controles originales.
 

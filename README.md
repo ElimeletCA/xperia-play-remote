@@ -1,6 +1,6 @@
 # Xperia Remote
 
-[Español](README.es.md) · [First beta](https://github.com/ElimeletCA/xperia-play-remote/releases/tag/v0.1.0-beta) · [Build from source](BUILD.md)
+[Español](README.es.md) · [First beta](https://github.com/ElimeletCA/xperia-play-remote/releases/tag/v0.1.0-beta) · [Build from source](BUILD.md) · [Stock slider findings](SLIDER.md)
 
 Xperia Remote turns a 2011 Sony Ericsson Xperia Play with a broken front touchscreen into a handheld client for streaming PC games. It keeps Android 2.3.3, the original gamepad and both touchpads, and the Qualcomm hardware H.264 decoder. The goal is to make the hardware useful for local game streaming with its original software and controls.
 

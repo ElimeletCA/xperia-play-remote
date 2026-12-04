@@ -22,6 +22,12 @@ git -C opus checkout ddbe48383984d56acd9e1ab6a090c54ca6b735a6
 
 Use `compiler-rt/lib/builtins` from [LLVM 20.1.8](https://github.com/llvm/llvm-project/tree/llvmorg-20.1.8/compiler-rt/lib/builtins). The build function lists the ARM division sources it consumes.
 
+### Rebuild from a persistent toolchain
+
+Keep the inputs outside the checkout, for example in `$HOME/Library/Application Support/XperiaRemote/toolchain` on macOS. The official archives used on macOS are `android-2.3.3_r02-linux.zip` (only the platform JAR is used), `build-tools_r35_macosx.zip` and `android-ndk-r9d-linux-x86_64.tar.bz2` (only the API 9 ARM sysroot is used). Point `ANDROID_BUILD_TOOLS` at the extracted directory containing `aapt`, regardless of its directory name.
+
+If using the v0.1.0-beta corresponding-source archive, add `int_div_impl.inc` to its `compiler-rt/lib/builtins` from the same LLVM 20.1.8 tree linked above. The archive SHA-256 is `eb42fe990e70bc6f3636f1b3551efcd6793d5315120ef10bd88898b455ec31bb`. With current Clang, remove the old declaration of `__builtin_isnan(double)` in the extracted API 9 sysroot's `usr/include/math.h`. Clang provides that builtin and rejects the duplicate declaration. Save your path exports in a local script beside the dependencies so later builds use the same inputs.
+
 ## Local system-library stubs
 
 Read the link inputs from your own R800x using ADB. The generated stubs declare exported symbols for linking. The device supplies its regular implementation at runtime.
