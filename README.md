@@ -40,6 +40,8 @@ The owner played Microsoft Edge Surf with the Xperia controls over Sunshine and 
 
 The beta ends after about **1,800 video units**, roughly one minute with continuous motion. Longer play sessions are pending. Forza Horizon 5 and streaming through AMD AMF are unverified. The next steps are [instrumented 5-, 15-, and 30-minute sessions](EXTENDED_SESSIONS.md), then validation on the AMD host and on additional Xperia Play variants with per-model evidence.
 
+The M8.1 source build passed 1,980 renderer submissions in one desktop session without an artificial frame limit. See [physical validation](VALIDATION.md) and [hidden Wi-Fi recovery](NETWORK_BENCHMARK.md).
+
 ## Security and contributing
 
 Use the stock Gingerbread device on a trusted LAN. Keep Sunshine and ADB off the public internet, authenticate pairing, and verify the APK's checksum. The helper stores the client's private identity in `~/.xperia-remote/sunshine`. Keep that directory, Wi-Fi credentials, signing keys, and device identifiers private.

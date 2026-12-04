@@ -27,3 +27,13 @@ Los logs de OMX mostraron `OMX.qcom.video.decoder.avc` y el kernel confirmó act
 Se detuvieron los servidores, se olvidó únicamente la red agregada para M2, se verificó Wi‑Fi desactivado y se eliminaron los dos clips y sus directorios temporales en ambos equipos.
 
 [Primer pase](VALIDATION.md) · [Repetición con límite](VALIDATION.md) · [Pases sin límite](VALIDATION.md)
+
+## M8.1 — Hidden network recovery / Recuperación de red oculta
+
+On the stock R800x, Wi-Fi was enabled while the saved hidden WPA2-PSK profile was disabled. The Wi-Fi service reported `hiddenSSID=true` and the firmware maps it to the supplicant's `scan_ssid` setting. The Settings dialog only offers Connect for a disconnected entry with a known signal level. An out-of-scan-range saved entry therefore lacks Connect. The disabled profile left the supplicant scanning without association or DHCP.
+
+The existing profile was enabled and saved through Android's Wi-Fi API using a temporary signed diagnostic build. The saved key was reused. After toggling Wi-Fi off and back on, the phone re-associated and obtained an IPv4 lease automatically. The connection used channel 4 (2427 MHz), with CCMP for unicast and TKIP for group traffic. The original M8.1 build was restored for the Sunshine test.
+
+En el R800x original, el Wi-Fi estaba activo, pero el perfil oculto WPA2-PSK estaba deshabilitado. El firmware traduce `hiddenSSID` al parámetro `scan_ssid`. Ajustes omite **Conectar** cuando no conoce el nivel de señal de la entrada. El dispositivo escaneaba sin llegar a asociarse ni solicitar DHCP.
+
+Se habilitó y guardó el mismo perfil con la API Wi-Fi de Android mediante una compilación temporal firmada. Se reutilizó la clave guardada. Al apagar y encender el Wi-Fi, el teléfono volvió a asociarse y obtuvo IPv4 automáticamente en el canal 4 (2427 MHz), con CCMP para tráfico unicast y TKIP para tráfico de grupo. Se restauró la APK M8.1 para probar Sunshine.
