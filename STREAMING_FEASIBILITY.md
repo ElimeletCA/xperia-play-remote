@@ -90,3 +90,5 @@ La prueba local confirmó VIDC en seis clips Baseline. 720p60 inicializa, pero s
 **M2.** El R800x con Android 2.3.3 se asoció a la LAN y usó VIDC al recibir MP4 por HTTP. La progresividad, la variabilidad medida y los fallos observados están en el [banco de red](NETWORK_BENCHMARK.md). El análisis de [cadencia física](DISPLAY_CADENCE.md) requiere la grabación y la [APK básica](CLIENT_ARCHITECTURE.md) sigue para una fase autorizada.
 
 **M3.** La APK API 10 reprodujo MP4 por HTTP y RTP/UDP en vivo bajo RTSP a 360p30, 480p30 y 480p60 usando Qualcomm. Stagefright demoró unos diez segundos en arrancar los flujos por su sincronización RTP. [Métricas](STREAMING_METRICS.md)
+
+**M4.** Por Wi‑Fi, el backend directo registró entregas de ~28–30 cuadros/s y 677–701 ms de AU a salida, incluido buffering. La entrada 480p60 se entregó a ~30 cuadros/s. El objetivo inmediato de escritorio remoto debe empezar en 360p30. [Mediciones](BACKEND_OMX_M4.md)

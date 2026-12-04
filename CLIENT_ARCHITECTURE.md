@@ -26,3 +26,5 @@ Separar la primera prueba de decoder de la sesión de juego. El núcleo `moonlig
 **Orden mínimo posterior.** APK de diagnóstico con salida por botones, prueba de dos contactos a nivel app, después prueba de unidades AVC con timestamps y cola acotada. Solo tras confirmar vídeo y entrada en API 10 añadir sesión Sunshine.
 
 **M3.** La APK confirmó dos contactos nativos y asignación/liberación de Qualcomm por Binder. Los tres flujos RTSP de prueba corrieron con VIDC. La interfaz propia de envío de unidades AVC y la presentación cuadro a cuadro permanecen como siguiente desarrollo. [Prototipo](CLIENT_PROTOTYPE.md)
+
+**M4.** OMXCodec con un MediaSource propio y renderer IOMX alimentó y entregó cuadros en la unidad. Moonlight ARMv7 está enlazado y cargó en API 10. Pendientes la sesión de Sunshine y el enlace del callback de vídeo a la fuente OMX. [Informe M4](BACKEND_OMX_M4.md)

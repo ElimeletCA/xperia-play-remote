@@ -36,3 +36,5 @@ Coste objetivo de las fases de acceso y prueba LAN: **US$0**, condicionado a que
 **Siguiente prueba M2.** Grabar físicamente los dos clips 480p con el iPhone a 120/240 FPS, comprobar la cadencia con su contador y, tras ello, probar una APK mínima en API 10 si se autoriza. [Cadencia](DISPLAY_CADENCE.md) · [Red](NETWORK_BENCHMARK.md) · [Cliente](CLIENT_ARCHITECTURE.md)
 
 **Siguiente hito después de M3.** Alimentar H.264 con timestamps desde una cola de 1–2 unidades de acceso hacia el nodo Qualcomm ya probado por Binder. Instrumentar entrega y devolución de buffers y contrastar con una sonda de sincronización RTSP/RTCP para distinguir coste de transporte y de decoder. [Implementación](CLIENT_PROTOTYPE.md) · [Resultados](STREAMING_METRICS.md)
+
+**Siguiente prueba después de M4.** Preparar Sunshine en el PC y hacer pairing autenticado. Conectar submitDecodeUnit a la fuente OMX a 360p30 para obtener una primera imagen de Desktop. [Resultados y configuración en Windows](BACKEND_OMX_M4.md)

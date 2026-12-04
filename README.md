@@ -22,3 +22,5 @@ La prueba local H.264 verificó el uso de VIDC en seis archivos, hasta 720p60 de
 **M2.** [Cadencia visible](DISPLAY_CADENCE.md) · [Wi-Fi y recepción HTTP](NETWORK_BENCHMARK.md) · [Arquitectura mínima API 10](CLIENT_ARCHITECTURE.md)
 
 **M3.** Xperia Remote está instalada y recibió H.264 en vivo por Wi‑Fi. [APK e implementación](CLIENT_PROTOTYPE.md) · [Métricas](STREAMING_METRICS.md)
+
+**M4.** [Backend Qualcomm directo y preparación de Sunshine](BACKEND_OMX_M4.md) · [APK M4](artifacts/xperia-remote-m4.apk)
