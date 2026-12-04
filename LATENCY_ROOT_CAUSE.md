@@ -54,3 +54,7 @@ python3 client/tools/sunshine.py IP_LAPTOP launch --resolution 854x480 --bitrate
 ```
 
 Omitir las tres últimas opciones restaura el perfil M6 de colas sin límite explícito de AU por entregar. La APK firmada y probada se incluye en `artifacts/xperia-remote-m7.apk`, SHA-256 `f17c2a7ea90c24eb0067c4a9f12908fde4ae97e3db4401601a57146c28a7144a`.
+
+## Primera prueba jugable
+
+Con el mismo perfil de 854×480, 4 Mbps, cuatro slices y cuatro créditos, el usuario jugó Microsoft Edge Surf en la laptop con el mando del Xperia. Confirmó que la partida se vio y se sintió excelente. Durante 61,8 s se entregaron 1.800 de 1.800 cuadros, a 29,1 entregas/s, con 279 ms de mediana, 329 ms de p95 y 553 ms de máximo de latencia interna. El vigilante de créditos no se activó. La comprobación se limitó al juego integrado de Edge. [Soporte de mando Xbox en Edge Surf](https://www.microsoft.com/es-es/edge/features/surf-game) · [Evidencia de la sesión](diagnostics/m7-surf-game.txt)
