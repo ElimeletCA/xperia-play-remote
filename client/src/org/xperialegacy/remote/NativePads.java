@@ -3,21 +3,54 @@ package org.xperialegacy.remote;
 import android.app.NativeActivity;
 import android.graphics.Color;
 import android.os.Bundle;
-import android.os.SystemClock;
+import android.os.Handler;
 import android.util.Log;
-import android.view.KeyEvent;
 import android.view.WindowManager;
 import android.widget.TextView;
 
 public final class NativePads extends NativeActivity {
+    private static final String TAG = "XperiaRemote";
+    private final Handler timer = new Handler();
     private TextView panel;
-    private final String heading = "Controles nativos · Atrás vuelve";
-    private String key = "—";
-    private String pads = "Sin contactos";
-    private long lastPadUpdate;
+    private int buttons;
+    private int leftId = -1, rightId = -1;
+    private float leftX, leftY, rightX, rightY;
+    private float deadZone;
+    private boolean dirty;
+
+    /** Full input snapshot for the future transport, in Xbox axis order. */
+    static final class PadState {
+        final int buttons, leftTrigger, rightTrigger;
+        final short lx, ly, rx, ry;
+        PadState(int buttons, short lx, short ly, short rx, short ry) {
+            this.buttons = buttons;
+            // Optional trigger fallback for titles needing LT/RT from physical L/R.
+            leftTrigger = (buttons & 0x0100) == 0 ? 0 : 255;
+            rightTrigger = (buttons & 0x0200) == 0 ? 0 : 255;
+            this.lx = lx; this.ly = ly; this.rx = rx; this.ry = ry;
+        }
+    }
+
+    private final Runnable refresh = new Runnable() {
+        public void run() {
+            if (dirty && panel != null) {
+                PadState s = snapshot();
+                panel.setText("Controles nativos · Atrás vuelve\n\n"
+                    + "Botones 0x" + Integer.toHexString(s.buttons) + " · LT/RT "
+                    + s.leftTrigger + "/" + s.rightTrigger + "\n"
+                    + "L " + contact(leftId, leftX, leftY) + " ejes " + s.lx + "/" + s.ly
+                    + "\nR " + contact(rightId, rightX, rightY) + " ejes " + s.rx + "/" + s.ry
+                    + "\nZona muerta: " + deadZone + "%");
+                dirty = false;
+            }
+            timer.postDelayed(this, 100);
+        }
+    };
 
     @Override public void onCreate(Bundle bundle) {
         super.onCreate(bundle);
+        int percent = getIntent().getIntExtra("deadzone", 12);
+        deadZone = Math.max(0, Math.min(40, percent));
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         panel = new TextView(this);
         panel.setBackgroundColor(Color.BLACK);
@@ -25,67 +58,91 @@ public final class NativePads extends NativeActivity {
         panel.setTextSize(20);
         panel.setPadding(24, 16, 24, 16);
         setContentView(panel);
-        show();
+        dirty = true;
     }
 
-    public void reportReady() {
-        Log.i("XperiaRemote", "native_input ready");
+    @Override public void onResume() {
+        super.onResume();
+        timer.post(refresh);
     }
+
+    @Override public void onPause() {
+        timer.removeCallbacks(refresh);
+        buttons = 0;
+        leftId = rightId = -1;
+        dirty = true;
+        super.onPause();
+    }
+
+    public void reportReady() { Log.i(TAG, "native_input ready"); }
 
     public void reportKey(int code, int scan, int action) {
-        key = keyName(code, scan) + (action == 0 ? " ↓" : " ↑");
-        Log.i("XperiaRemote", "native_key code=" + code + " scan=" + scan + " action=" + action);
-        show();
+        int bit = button(code, scan);
+        if (action == 0) buttons |= bit;
+        else buttons &= ~bit;
+        dirty = true;
+        Log.i(TAG, "native_key code=" + code + " scan=" + scan + " action=" + action
+            + " buttons=0x" + Integer.toHexString(buttons));
         if (code == 109 && action == 0 && panel != null) {
             panel.post(new Runnable() { public void run() { finish(); } });
         }
     }
 
-    private String keyName(int code, int scan) {
-        if (scan == 305) return "Círculo";
+    private int button(int code, int scan) {
+        if (scan == 305) return 0x2000;
         switch (code) {
-            case 19: return "Arriba";
-            case 20: return "Abajo";
-            case 21: return "Izquierda";
-            case 22: return "Derecha";
-            case 23: case 96: return "Cruz";
-            case 97: return "Círculo";
-            case 99: return "Cuadrado";
-            case 100: return "Triángulo";
-            case 102: return "L";
-            case 103: return "R";
-            case 108: return "Start";
-            case 109: return "Select";
-            default: return "Tecla " + code;
+            case 19: return 0x0001;
+            case 20: return 0x0002;
+            case 21: return 0x0004;
+            case 22: return 0x0008;
+            case 23: case 96: return 0x1000;
+            case 97: return 0x2000;
+            case 99: return 0x4000;
+            case 100: return 0x8000;
+            case 102: return 0x0100;
+            case 103: return 0x0200;
+            case 108: return 0x0010;
+            case 109: return 0x0020;
+            default: return 0;
         }
     }
 
     public void reportPads(int action, int source, int first, float x1, float y1,
                            int second, float x2, float y2, int active) {
-        long now = SystemClock.uptimeMillis();
-        if ((action & 255) == 2 && now - lastPadUpdate < 80) return;
-        lastPadUpdate = now;
-        pads = active == 0 ? "Sin contactos" : contact(first, x1, y1);
-        if (active == 2) pads += "\n" + contact(second, x2, y2);
+        int oldLeft = leftId, oldRight = rightId;
+        leftId = rightId = -1;
+        if (active > 0) assign(first, x1, y1, oldLeft, oldRight);
+        if (active > 1) assign(second, x2, y2, oldLeft, oldRight);
+        dirty = true;
         if ((action & 255) != 2) {
-            Log.i("XperiaRemote", "native_pad action=" + action + " source=" + source
-                + " active=" + active);
+            PadState s = snapshot();
+            Log.i(TAG, "native_pad action=" + action + " source=" + source + " active=" + active
+                + " left=" + leftId + " right=" + rightId
+                + " lx=" + s.lx + " ly=" + s.ly + " rx=" + s.rx + " ry=" + s.ry);
         }
-        show();
+    }
+
+    private void assign(int id, float x, float y, int oldLeft, int oldRight) {
+        boolean left = id == oldLeft || (id != oldRight && x < 502f);
+        if (left && leftId < 0) { leftId = id; leftX = x; leftY = y; }
+        else if (!left && rightId < 0) { rightId = id; rightX = x; rightY = y; }
+    }
+
+    PadState snapshot() {
+        return new PadState(buttons,
+            leftId < 0 ? 0 : axis(leftX, 19, 502), leftId < 0 ? 0 : axis(360 - leftY, 0, 360),
+            rightId < 0 ? 0 : axis(rightX, 502, 985), rightId < 0 ? 0 : axis(360 - rightY, 0, 360));
     }
 
     private String contact(int id, float x, float y) {
-        boolean left = x < 502f;
-        return (left ? "L " : "R ") + "#" + id + " xy=" + (int) x + "," + (int) y
-            + " ejes=" + axis(x, left ? 19 : 502, left ? 502 : 985) + "," + axis(y, 0, 360);
+        return id < 0 ? "—" : "#" + id + " xy=" + (int)x + "," + (int)y;
     }
 
-    private float axis(float value, float min, float max) {
-        return Math.round(100f * Math.max(-1f, Math.min(1f,
-            2f * (value - min) / (max - min) - 1f))) / 100f;
-    }
-
-    private void show() {
-        if (panel != null) panel.setText(heading + "\n\n" + key + "\n" + pads);
+    private short axis(float value, float min, float max) {
+        float raw = Math.max(-1f, Math.min(1f, 2f * (value - min) / (max - min) - 1f));
+        float dz = deadZone / 100f;
+        if (Math.abs(raw) <= dz) return 0;
+        float moved = (Math.abs(raw) - dz) / (1f - dz);
+        return (short)Math.round(Math.copySign(moved, raw) * 32767);
     }
 }

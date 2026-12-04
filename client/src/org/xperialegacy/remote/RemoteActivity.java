@@ -20,6 +20,11 @@ import android.widget.TextView;
 
 public final class RemoteActivity extends Activity implements SurfaceHolder.Callback {
     private native long probeOmx();
+    private native int probeMoonlight();
+    private native int directOmx(android.view.Surface surface, String url, int width, int height, int fps, int frames);
+    private Thread directWorker;
+    private String directSource;
+    private int directWidth, directHeight, directFps, directFrames;
     private static final String TAG = "XperiaRemote";
     private final Handler clock = new Handler();
     private SurfaceHolder surface;
@@ -80,6 +85,18 @@ public final class RemoteActivity extends Activity implements SurfaceHolder.Call
                 trace("omx_probe link_error=" + error.getMessage());
             }
         }
+        if (getIntent().getBooleanExtra("moonlight_probe", false) && endpoint == null) {
+            new Thread(new Runnable() {
+                public void run() {
+                    try {
+                        System.loadLibrary("xperiamoonlight");
+                        trace("moonlight flags=0x" + Integer.toHexString(probeMoonlight()));
+                    } catch (UnsatisfiedLinkError error) {
+                        trace("moonlight link_error=" + error.getMessage());
+                    }
+                }
+            }, "xperia-moonlight-probe").start();
+        }
         if (getIntent().getBooleanExtra("binder_probe", false) && endpoint == null) {
             new Thread(new Runnable() {
                 public void run() { LegacyOmxBinder.probe(); }
@@ -99,6 +116,13 @@ public final class RemoteActivity extends Activity implements SurfaceHolder.Call
     }
 
     private void loadIntent(Intent intent) {
+        directSource = intent.getStringExtra("direct");
+        if (directSource != null && !(directSource.startsWith("/mnt/sdcard/.xperia-m4/")
+                || directSource.startsWith("http://"))) directSource = null;
+        directWidth = intent.getIntExtra("width", 640);
+        directHeight = intent.getIntExtra("height", 360);
+        directFps = intent.getIntExtra("fps", 30);
+        directFrames = intent.getIntExtra("frames", 120);
         String requested = intent.getStringExtra("url");
         endpoint = null;
         if (requested != null) {
@@ -119,7 +143,7 @@ public final class RemoteActivity extends Activity implements SurfaceHolder.Call
                 endpoint = null;
             }
         }
-        diagnostics = endpoint == null || intent.getBooleanExtra("controls", false);
+        diagnostics = (endpoint == null && directSource == null) || intent.getBooleanExtra("controls", false);
         hidden = false;
     }
 
@@ -140,7 +164,12 @@ public final class RemoteActivity extends Activity implements SurfaceHolder.Call
         buffering = -1;
         state = endpoint == null ? "Sin fuente" : "Preparando";
         draw();
-        if (endpoint == null || surface == null) return;
+        if (surface == null) return;
+        if (directSource != null) {
+            runDirect(surface.getSurface());
+            return;
+        }
+        if (endpoint == null) return;
         started = SystemClock.elapsedRealtime();
         final MediaPlayer active = new MediaPlayer();
         player = active;
@@ -204,6 +233,33 @@ public final class RemoteActivity extends Activity implements SurfaceHolder.Call
             release();
             draw();
         }
+    }
+
+    private void runDirect(final android.view.Surface target) {
+        if (directWorker != null && directWorker.isAlive()) return;
+        final String source = directSource;
+        final int w = directWidth, h = directHeight, fps = directFps, frames = directFrames;
+        hidden = true;
+        draw();
+        directWorker = new Thread(new Runnable() {
+            public void run() {
+                try {
+                    System.loadLibrary("xperiadirect");
+                    final int decoded = directOmx(target, source, w, h, fps, frames);
+                    trace("direct exit=" + decoded);
+                    runOnUiThread(new Runnable() {
+                        public void run() {
+                            hidden = false;
+                            state = "OMX: " + decoded + " cuadros";
+                            draw();
+                        }
+                    });
+                } catch (UnsatisfiedLinkError error) {
+                    trace("direct link_error=" + error.getMessage());
+                }
+            }
+        }, "xperia-direct-omx");
+        directWorker.start();
     }
 
     private void release() {

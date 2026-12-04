@@ -26,13 +26,20 @@ clang --target=armv7a-linux-androideabi10 -marm -Os -ffreestanding -fPIC \
     "$here/native/pads.c" -landroid -o "$out/dex/lib/armeabi-v7a/libxperiapads.so"
 "$ANDROID_BUILD_TOOLS/aapt" package -f -M "$here/AndroidManifest.xml" -I "$ANDROID_JAR" -F "$out/unsigned.apk"
 (cd "$out/dex" && "$ANDROID_BUILD_TOOLS/aapt" add "$out/unsigned.apk" classes.dex lib/armeabi-v7a/libxperiaomx.so lib/armeabi-v7a/libxperiapads.so >/dev/null)
+if [ -n "${GINGERBREAD_HEADERS:-}" ]; then
+    "$here/build-direct.sh"
+    (cd "$out/dex" && "$ANDROID_BUILD_TOOLS/aapt" add "$out/unsigned.apk" lib/armeabi-v7a/libxperiadirect.so >/dev/null)
+fi
+if [ "${INCLUDE_MOONLIGHT:-0}" = 1 ]; then
+    (cd "$out/dex" && "$ANDROID_BUILD_TOOLS/aapt" add "$out/unsigned.apk" lib/armeabi-v7a/libxperiamoonlight.so >/dev/null)
+fi
 "$ANDROID_BUILD_TOOLS/zipalign" -f 4 "$out/unsigned.apk" "$out/aligned.apk"
 if [ ! -f "$XPERIA_KEYSTORE" ]; then
     "$JAVA_HOME/bin/keytool" -genkeypair -keystore "$XPERIA_KEYSTORE" -storetype JKS \
         -storepass android -keypass android -alias xperia-debug -keyalg RSA -keysize 2048 \
         -validity 3650 -dname 'CN=Xperia Remote Debug'
 fi
-apk="$here/../artifacts/xperia-remote-m3.apk"
+apk="$here/../artifacts/xperia-remote-m4.apk"
 "$ANDROID_BUILD_TOOLS/apksigner" sign --ks "$XPERIA_KEYSTORE" --ks-key-alias xperia-debug \
     --ks-pass pass:android --key-pass pass:android --min-sdk-version 10 \
     --v1-signing-enabled true --v2-signing-enabled false --v3-signing-enabled false \
