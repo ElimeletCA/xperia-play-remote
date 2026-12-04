@@ -30,3 +30,22 @@ Las 2.652 entregas de las ventanas se asociaron con entrada y salida por timesta
 The largest steady median was source-to-ETB at 131–133 ms, followed by ETB-to-FBD around 85 ms, output wait at 17–18 ms and the vendor render call around 32 ms. This Desktop run did not reproduce growing latency. The phone generally used 38–56% CPU with one 80% sample, had about 169 MiB free and a 39 °C battery reading. On the complete 100-second run, 2,948 outputs were handed to the renderer. The Moonlight summary separates absent and discarded access units from renderer skips. This is a technical check. Comparisons between game and Desktop are unsuitable for attributing an optimization.
 
 La mayor mediana sostenida fue de Stagefright a ETB, 131–133 ms, seguida de unos 85 ms entre ETB y FBD, 17–18 ms de espera de salida y cerca de 32 ms en el renderizador. Desktop no reprodujo el aumento progresivo de latencia. El Xperia usó de 38 a 56% de CPU en la mayoría de muestras, con una muestra al 80%, unos 169 MiB libres y 39 °C en el sensor de batería. La sesión completa de unos 100 segundos entregó 2.948 cuadros al renderizador. El resumen de Moonlight separa unidades ausentes y descartadas de los cuadros omitidos por el renderizador. Esta comprobación técnica no permite atribuir diferencias entre un juego y Desktop a una optimización.
+
+## Reproduced buildup in Detroit / Acumulación reproducida en Detroit
+
+At the tester's request the second run used Detroit: Become Human. The RX 6800 and `production` profile were unchanged. The Windows scene and shader/cache state were not independently verified at each window.
+
+A startup stall at about two seconds fired the existing input-credit watchdog. It permanently bypassed the four-credit gate for the rest of this session. The dominant sustained delay then appeared **after FillBufferDone**, while the completed output waited to be read. Decoding also took longer. The renderer call itself stayed near 23–24 ms median in the loaded windows. No picture output mismatches, duplicate FBD or PTS adjustments were recorded in these windows.
+
+Por solicitud del usuario, la segunda sesión se hizo con Detroit: Become Human. Se mantuvieron la RX 6800 y el perfil `production`. La escena y el estado de los shaders no se verificaron de forma independiente en cada ventana. A los dos segundos aproximadamente, un atasco inicial activó el watchdog y anuló el límite de cuatro créditos durante el resto de la sesión. El mayor retraso sostenido apareció **después de FillBufferDone**, mientras la salida decodificada esperaba lectura. La decodificación también tardó más. La llamada al renderizador tuvo una mediana cercana a 23–24 ms en las ventanas con carga. En esas ventanas no hubo salidas de imagen sin asociar, FBD duplicados ni ajustes de PTS.
+
+| Window / Ventana | Renderer FPS | AU → renderer median / p95 / max, ms | FBD → read median, ms | ETB → FBD median, ms | Peak decoded output queue |
+|---|---:|---:|---:|---:|---:|
+| Startup / Inicio | 9.1 | 318 / 2216 / 2417 | 17 | 87 | 3 |
+| Until 30 s / Hasta 30 s | 16.2 | 1631 / 1960 / 2416 | 1078 | 555 | 17 |
+| 30–60 s | 14.0 | 1871 / 1964 / 1973 | 1242 | 624 | 18 |
+| 60–90 s | 20.8 | 1093 / 1882 / 2010 | 714 | 347 | 18 |
+
+`lidswitchd` stayed asleep in observed samples. The recurrence therefore neither required the system daemon fault nor matched the clean Desktop baseline. By the 90-second window the client reported seven absent network frames and eighteen ingress drops cumulatively, with one FEC recovery. Audio at approximately 90 seconds had decoded 9,000 packets without concealment or errors.
+
+`lidswitchd` permaneció dormido en las muestras observadas. Por tanto, la acumulación no requirió el fallo de CPU ni se reprodujo en la prueba técnica de Desktop. Cerca de 90 s, el cliente informó siete cuadros ausentes en la red, dieciocho descartes de entrada acumulados y una recuperación FEC. El audio había decodificado 9.000 paquetes sin ocultación ni errores.
