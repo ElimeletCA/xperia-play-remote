@@ -55,7 +55,8 @@ public final class RemoteActivity extends NativeActivity implements SurfaceHolde
 
     private native int probeMoonlight();
     private native int directOmx(android.view.Surface surface, String url, int width, int height, int fps,
-        int frames, int renderMode, boolean decodeOrder);
+        int frames, int renderMode, boolean decodeOrder, String capture, boolean paced, boolean minimumBuffers,
+        int credits);
     private Thread directWorker;
     private String directSource;
     private int directWidth, directHeight, directFps, directFrames, directRenderMode;
@@ -154,6 +155,7 @@ public final class RemoteActivity extends NativeActivity implements SurfaceHolde
     }
 
     private void loadIntent(Intent intent) {
+        sunshine = null;
         directSource = intent.getStringExtra("direct");
         if (directSource != null && !(directSource.startsWith("/mnt/sdcard/.xperia-m4/")
                 || directSource.startsWith("http://"))) directSource = null;
@@ -306,7 +308,7 @@ public final class RemoteActivity extends NativeActivity implements SurfaceHolde
                             directSource = "sunshine://session";
                             directWidth = width; directHeight = height; directFps = 30;
                             directFrames = frames;
-                            directRenderMode = 0;
+                            directRenderMode = setup.optInt("render_mode", 0);
                             diagnostics = false;
                             play();
                         }
@@ -327,9 +329,14 @@ public final class RemoteActivity extends NativeActivity implements SurfaceHolde
         final String source = directSource;
         final JSONObject setup = sunshine;
         final int w = directWidth, h = directHeight, fps = directFps, frames = directFrames, mode = directRenderMode;
-        final boolean decodeOrder = setup == null && w == 854 && h == 480 && fps == 30
-            && "R800x".equals(android.os.Build.MODEL) && "3.0.1.E.0.88".equals(android.os.Build.DISPLAY)
-            && getIntent().getBooleanExtra("decode_order", false);
+        final boolean testedFirmware = "R800x".equals(android.os.Build.MODEL)
+            && "3.0.1.E.0.88".equals(android.os.Build.DISPLAY);
+        final boolean decodeOrder = testedFirmware && fps==30 && (setup==null
+            ? getIntent().getBooleanExtra("decode_order",false) : setup.optBoolean("decode_order"));
+        final boolean minimumBuffers = testedFirmware && (setup==null
+            ? getIntent().getBooleanExtra("minimum_buffers",false) : setup.optBoolean("minimum_buffers"));
+        final boolean paced = setup==null && getIntent().getBooleanExtra("pace_file",false);
+        final int credits = setup==null ? getIntent().getIntExtra("credits",0) : setup.optInt("credits",0);
         hidden = true;
         draw();
         directWorker = new Thread(new Runnable() {
@@ -354,7 +361,13 @@ public final class RemoteActivity extends NativeActivity implements SurfaceHolde
                         if (status != 0) return;
                         session = true;
                     }
-                    final int decoded = directOmx(target, source, w, h, fps, frames, mode, decodeOrder);
+                    String capturePath = null;
+                    if (session && setup.optBoolean("capture") && frames<=360) {
+                        java.io.File capture=java.io.File.createTempFile("m7-",".h264",getCacheDir());
+                        capturePath=capture.getAbsolutePath();
+                        trace("capture_file="+capture.getName());
+                    }
+                    final int decoded = directOmx(target,source,w,h,fps,frames,mode,decodeOrder,capturePath,paced,minimumBuffers,credits);
                     trace("direct exit=" + decoded);
                     runOnUiThread(new Runnable() {
                         public void run() {

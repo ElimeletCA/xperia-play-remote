@@ -93,6 +93,7 @@ public:
             reportStage("omx_etb_fbd", &Frame::empty,&Frame::fillDone);
             reportStage("fbd_to_read", &Frame::fillDone,&Frame::output);
             reportStage("binder_render", &Frame::renderBegin,&Frame::rendered);
+            reportStage("au_to_render", &Frame::received,&Frame::rendered);
             pthread_mutex_unlock(&lock);
             return;
         }
@@ -148,8 +149,24 @@ private:
 
 class Tap : public BnOMX {
 public:
-    Tap(const sp<IOMX>& real,const sp<Trace>& trace,bool decodeOrder)
-        : target(real), log(trace), ports(0), decodeOrder(decodeOrder), decoder(0) {}
+    Tap(const sp<IOMX>& real,const sp<Trace>& trace,bool decodeOrder,bool minimumBuffers,unsigned credits)
+        : target(real), log(trace), ports(0), decodeOrder(decodeOrder), minimumBuffers(minimumBuffers),
+          decoder(0), limit(credits), inFlight(0), used(0), peakPending(0), peakInFlight(0), bypass(false) {
+        pthread_mutex_init(&inputLock,NULL);
+        watchdogRunning=false;
+        watchdogStop=false;
+        retiredWithoutOutput=0;
+        noProgressSince=0;
+        timedFallback=false;
+        if (limit) {
+            watchdogRunning=pthread_create(&watchdog,NULL,watchInput,this)==0;
+            if (!watchdogRunning) bypass=true;
+        }
+    }
+    ~Tap() {
+        stopWatchdog();
+        pthread_mutex_destroy(&inputLock);
+    }
     bool livesLocally(pid_t pid) { return target->livesLocally(pid); }
     status_t listNodes(List<ComponentInfo>* list) { return target->listNodes(list); }
     status_t allocateNode(const char* name,const sp<IOMXObserver>& observer,node_id* node) {
@@ -192,9 +209,32 @@ public:
         __android_log_print(ANDROID_LOG_INFO,"XperiaOMX",
             "output_crop status=%d left=%ld top=%ld width=%lu height=%lu",result,crop.nLeft,crop.nTop,crop.nWidth,crop.nHeight);
     }
-    status_t sendCommand(node_id n, OMX_COMMANDTYPE c, OMX_S32 p) { return target->sendCommand(n,c,p); }
+    status_t sendCommand(node_id n, OMX_COMMANDTYPE c, OMX_S32 p) {
+        if (limit && ((c==OMX_CommandFlush && (p==0 || p==-1)) ||
+                (c==OMX_CommandStateSet && p==OMX_StateIdle))) {
+            pthread_mutex_lock(&inputLock);
+            if (used) {
+                bypass=true;
+                drainInput();
+            }
+            pthread_mutex_unlock(&inputLock);
+        }
+        return target->sendCommand(n,c,p);
+    }
     status_t getParameter(node_id n, OMX_INDEXTYPE i, void* p,size_t s) {
         status_t result=target->getParameter(n,i,p,s);
+        if (result==OK && minimumBuffers && i==OMX_IndexParamPortDefinition && s==sizeof(OMX_PARAM_PORTDEFINITIONTYPE)) {
+            OMX_PARAM_PORTDEFINITIONTYPE* port=static_cast<OMX_PARAM_PORTDEFINITIONTYPE*>(p);
+            if (port->nPortIndex==1 && port->nBufferCountMin>0 && port->nBufferCountActual>port->nBufferCountMin) {
+                OMX_PARAM_PORTDEFINITIONTYPE limited=*port;
+                limited.nBufferCountActual=limited.nBufferCountMin;
+                status_t adjusted=target->setParameter(n,i,&limited,s);
+                __android_log_print(ANDROID_LOG_INFO,"XperiaOMX",
+                    "min_port_buffers port=%lu old=%lu requested=%lu status=%d",
+                    port->nPortIndex,port->nBufferCountActual,limited.nBufferCountActual,adjusted);
+                if (adjusted==OK) result=target->getParameter(n,i,p,s);
+            }
+        }
         if (result==OK && i==OMX_IndexParamPortDefinition && s==sizeof(OMX_PARAM_PORTDEFINITIONTYPE) && ports<12) {
             const OMX_PARAM_PORTDEFINITIONTYPE* d=static_cast<OMX_PARAM_PORTDEFINITIONTYPE*>(p);
             ++ports;
@@ -220,18 +260,115 @@ public:
     status_t freeBuffer(node_id n,OMX_U32 p,buffer_id b) { return target->freeBuffer(n,p,b); }
     status_t fillBuffer(node_id n,buffer_id b) { return target->fillBuffer(n,b); }
     status_t emptyBuffer(node_id n,buffer_id b,OMX_U32 o,OMX_U32 s,OMX_U32 f,OMX_TICKS t) {
-        if (s && !(f & OMX_BUFFERFLAG_CODECCONFIG)) log->pushed(b,t);
-        return target->emptyBuffer(n,b,o,s,f,t);
+        Input input={n,b,o,s,f,t};
+        if (!limit) return sendInput(input);
+        pthread_mutex_lock(&inputLock);
+        status_t result=OK;
+        if (!used && (bypass || !isPicture(input) || inFlight<limit)) result=sendInput(input);
+        else if (used<kMaxDeferred) {
+            if (!used) noProgressSince=nowUs();
+            deferred[used++]=input;
+            if (used>peakPending) peakPending=used;
+        } else result=NO_MEMORY;
+        pthread_mutex_unlock(&inputLock);
+        return result;
+    }
+    void outputConsumed(int64_t pts) {
+        if (!limit) return;
+        pthread_mutex_lock(&inputLock);
+        noProgressSince=nowUs();
+        unsigned consumed=0;
+        while (consumed<inFlight && outstanding[consumed]<=pts) ++consumed;
+        if (consumed) {
+            retiredWithoutOutput+=consumed-(outstanding[consumed-1]==pts ? 1 : 0);
+            inFlight-=consumed;
+            memmove(outstanding,outstanding+consumed,inFlight*sizeof(*outstanding));
+        }
+        drainInput();
+        pthread_mutex_unlock(&inputLock);
+    }
+    void stopWatchdog() {
+        if (!watchdogRunning) return;
+        pthread_mutex_lock(&inputLock);
+        watchdogStop=true;
+        bypass=true;
+        drainInput();
+        pthread_mutex_unlock(&inputLock);
+        pthread_join(watchdog,NULL);
+        watchdogRunning=false;
+    }
+    void reportCredits() const {
+        if (limit) __android_log_print(ANDROID_LOG_INFO,"XperiaOMX",
+            "input_credits limit=%u peak_inflight=%u peak_deferred=%u retired_without_output=%u timed_fallback=%d",
+            limit,peakInFlight,peakPending,retiredWithoutOutput,timedFallback);
     }
     status_t getExtensionIndex(node_id n,const char* name,OMX_INDEXTYPE* i) { return target->getExtensionIndex(n,name,i); }
     sp<IOMXRenderer> createRenderer(const sp<ISurface>& s,const char* c,OMX_COLOR_FORMATTYPE f,
         size_t w,size_t h,size_t dw,size_t dh,int32_t r) { return target->createRenderer(s,c,f,w,h,dw,dh,r); }
 private:
+    struct Input {
+        node_id node;
+        buffer_id buffer;
+        OMX_U32 offset,size,flags;
+        OMX_TICKS pts;
+    };
+    static const unsigned kMaxDeferred=16;
+
+    static bool isPicture(const Input& input) {
+        return input.size && !(input.flags & OMX_BUFFERFLAG_CODECCONFIG);
+    }
+    status_t sendInput(const Input& input) {
+        if (isPicture(input)) {
+            if (limit && !bypass) {
+                outstanding[inFlight++]=input.pts;
+                if (inFlight>peakInFlight) peakInFlight=inFlight;
+            }
+            log->pushed(input.buffer,input.pts);
+        }
+        return target->emptyBuffer(input.node,input.buffer,input.offset,input.size,input.flags,input.pts);
+    }
+    void drainInput() {
+        while (used && (bypass || !isPicture(deferred[0]) || inFlight<limit)) {
+            status_t status=sendInput(deferred[0]);
+            --used;
+            memmove(deferred,deferred+1,used*sizeof(Input));
+            if (status!=OK) __android_log_print(ANDROID_LOG_WARN,"XperiaOMX","deferred_etb status=%d",status);
+        }
+    }
+    static void* watchInput(void* cookie) {
+        Tap* self=static_cast<Tap*>(cookie);
+        for (;;) {
+            usleep(50000);
+            pthread_mutex_lock(&self->inputLock);
+            if (self->watchdogStop) {
+                pthread_mutex_unlock(&self->inputLock);
+                return NULL;
+            }
+            if (!self->bypass && self->used && nowUs()-self->noProgressSince>450000) {
+                self->bypass=true;
+                self->timedFallback=true;
+                __android_log_print(ANDROID_LOG_WARN,"XperiaOMX","input_credit_timeout limit=%u",self->limit);
+                self->drainInput();
+            }
+            pthread_mutex_unlock(&self->inputLock);
+        }
+    }
     sp<IOMX> target;
     sp<Trace> log;
     unsigned ports;
     const bool decodeOrder;
+    const bool minimumBuffers;
     node_id decoder;
+    const unsigned limit;
+    unsigned inFlight,used,peakPending,peakInFlight;
+    bool bypass;
+    pthread_mutex_t inputLock;
+    Input deferred[kMaxDeferred];
+    OMX_TICKS outstanding[kMaxDeferred];
+    pthread_t watchdog;
+    bool watchdogRunning,watchdogStop,timedFallback;
+    unsigned retiredWithoutOutput;
+    int64_t noProgressSince;
 };
 }
 #endif

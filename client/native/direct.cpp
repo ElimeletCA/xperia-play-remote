@@ -80,10 +80,11 @@ typedef void (*FinishInput)();
 class AnnexBSource : public MediaSource, public MediaBufferObserver {
 public:
     AnnexBSource(FILE* file, int width, int height, int fps, int maxFrames, const sp<xperia::Trace>& trace,
-                 ReceiveUnit receive, FinishInput finish)
+                 ReceiveUnit receive, FinishInput finish, FILE* capture, bool paced)
         : received(0), submitted(0), inputReturned(0), mFile(file), mFormat(new MetaData),
           mSize(0), mHaveNextAud(false), mEof(false), mActive(false), mFps(fps), mMax(maxFrames), mTrace(trace),
-          mReceive(receive), mFinish(finish), mSourcePts(0), mAssembledAt(0), mPreviousPts(-1) {
+          mReceive(receive), mFinish(finish), mSourcePts(0), mAssembledAt(0), mPreviousPts(-1),
+          mCapture(capture), mPaced(paced), mStartUs(0) {
         pthread_mutex_init(&mTimestamps, NULL);
         memset(mPts, 0, sizeof(mPts));
         memset(mAt, 0, sizeof(mAt));
@@ -91,7 +92,10 @@ public:
         mFormat->setInt32(kKeyWidth, width);
         mFormat->setInt32(kKeyHeight, height);
     }
-    ~AnnexBSource() { pthread_mutex_destroy(&mTimestamps); }
+    ~AnnexBSource() {
+        if (mCapture) fclose(mCapture);
+        pthread_mutex_destroy(&mTimestamps);
+    }
     bool prepare() {
         if (!readUnit()) return false;
         const uint8_t *sps = NULL, *pps = NULL;
@@ -118,18 +122,31 @@ public:
         mFormat->setData(kKeyAVCC, kTypeAVCC, avcc, pos + pn);
         return true;
     }
-    status_t start(MetaData* = NULL) { mActive = true; return OK; }
+    status_t start(MetaData* = NULL) { mStartUs=nowUs(); mActive = true; return OK; }
     status_t stop() { mActive = false; return OK; }
     sp<MetaData> getFormat() { return mFormat; }
     status_t read(MediaBuffer** out, const ReadOptions* = NULL) {
         *out = NULL;
         if (!mActive || submitted >= mMax) return ERROR_END_OF_STREAM;
         if (!mSize && !readUnit()) return mFile && ferror(mFile) ? ERROR_IO : ERROR_END_OF_STREAM;
+        const int64_t indexPts=mFps==30 ? submitted*100000u/3u : submitted*50000u/3u;
+        if (mPaced) {
+            int64_t delay=mStartUs+indexPts-nowUs();
+            if (delay>0) usleep(static_cast<useconds_t>(delay));
+        }
         const int64_t ready = nowUs();
+        if (mCapture) {
+            static const uint8_t aud[]={0,0,0,1,9,0xf0};
+            if (fwrite(aud,1,sizeof(aud),mCapture)!=sizeof(aud) || fwrite(mUnit,1,mSize,mCapture)!=mSize) {
+                RECORD("capture write error");
+                fclose(mCapture);
+                mCapture=NULL;
+            }
+        }
         MediaBuffer* buffer = new MediaBuffer(mSize);
         memcpy(buffer->data(), mUnit, mSize);
         buffer->set_range(0, mSize);
-        int64_t pts = mReceive ? mSourcePts : (mFps == 30 ? submitted * 100000u / 3u : submitted * 50000u / 3u);
+        int64_t pts = mReceive ? mSourcePts : indexPts;
         if (mReceive) {
             if (pts<=mPreviousPts) pts=mPreviousPts+1;
             mPreviousPts=pts;
@@ -214,6 +231,9 @@ private:
     FinishInput mFinish;
     uint64_t mSourcePts, mAssembledAt;
     int64_t mPreviousPts;
+    FILE* mCapture;
+    bool mPaced;
+    int64_t mStartUs;
     pthread_mutex_t mTimestamps;
     int64_t mPts[128], mAt[128];
 };
@@ -222,9 +242,9 @@ private:
 // decoded frame replaces it. At most one buffer waits behind an active render.
 class LatestRenderer {
 public:
-    explicit LatestRenderer(const sp<xperia::Trace>& t)
+    LatestRenderer(const sp<xperia::Trace>& t,bool retainAll)
         : trace(t), pending(NULL), closing(false), running(false), delivered(0),
-          replaced(0), total(0) {
+          replaced(0), total(0), retainAll(retainAll) {
         pthread_mutex_init(&lock,NULL);
         pthread_cond_init(&changed,NULL);
     }
@@ -232,6 +252,7 @@ public:
     bool start() { running = pthread_create(&thread,NULL,run,this)==0; return running; }
     void offer(MediaBuffer* buffer,const sp<IOMXRenderer>& render,void* id,int64_t pts) {
         pthread_mutex_lock(&lock);
+        while (retainAll && pending) pthread_cond_wait(&changed,&lock);
         MediaBuffer* old=pending;
         const int64_t oldPts=stamp;
         pending=buffer; renderer=render; handle=id; stamp=pts;
@@ -258,6 +279,7 @@ private:
             MediaBuffer* buffer=pending; pending=NULL;
             sp<IOMXRenderer> r=renderer; renderer.clear();
             void* h=handle; int64_t pts=stamp;
+            pthread_cond_signal(&changed);
             pthread_mutex_unlock(&lock);
             int64_t begin=nowUs();
             trace->record(pts,&xperia::Frame::renderBegin,begin);
@@ -278,12 +300,13 @@ private:
     pthread_mutex_t lock;
     pthread_cond_t changed;
     pthread_t thread;
+    const bool retainAll;
 };
 
 extern "C" JNIEXPORT jint JNICALL
 Java_org_xperialegacy_remote_RemoteActivity_directOmx(JNIEnv* env, jobject,
         jobject surfaceObject, jstring uri, jint width, jint height, jint fps, jint frames, jint renderMode,
-        jboolean decodeOrder) {
+        jboolean decodeOrder, jstring capturePath, jboolean paced, jboolean minimumBuffers,jint credits) {
     if (width <= 0 || height <= 0 || (fps != 30 && fps != 60) || frames <= 0 || frames > 1800)
         return BAD_VALUE;
     const char* path = env->GetStringUTFChars(uri, NULL);
@@ -295,13 +318,23 @@ Java_org_xperialegacy_remote_RemoteActivity_directOmx(JNIEnv* env, jobject,
     env->ReleaseStringUTFChars(uri, path);
     if (!file && !receive) { if (moonLib) dlclose(moonLib); RECORD("open failed errno=%d", errno); return ERROR_IO; }
     const int64_t begin = nowUs();
+    FILE* capture=NULL;
+    if (capturePath) {
+        const char* name=env->GetStringUTFChars(capturePath,NULL);
+        if (name) {
+            capture=fopen(name,"wb");
+            env->ReleaseStringUTFChars(capturePath,name);
+        }
+        if (!capture) RECORD("capture open error errno=%d",errno);
+    }
     sp<xperia::Trace> trace = new xperia::Trace(fps,receive!=NULL);
-    sp<AnnexBSource> source = new AnnexBSource(file,width,height,fps,frames,trace,receive,finish);
+    sp<AnnexBSource> source = new AnnexBSource(file,width,height,fps,frames,trace,receive,finish,capture,paced);
     if (!source->prepare()) { if (file) fclose(file); if (moonLib) dlclose(moonLib); RECORD("missing SPS/PPS or AUD"); return ERROR_MALFORMED; }
     OMXClient client;
     status_t result = client.connect();
     if (result != OK) { if (file) fclose(file); if (moonLib) dlclose(moonLib); return result; }
-    sp<xperia::Tap> tap = new xperia::Tap(client.interface(), trace, !moon && decodeOrder);
+    sp<xperia::Tap> tap = new xperia::Tap(client.interface(),trace,decodeOrder,minimumBuffers,
+                                        decodeOrder && renderMode==0 && credits>=4 && credits<=12 ? credits : 0);
     sp<MediaSource> codec = OMXCodec::Create(tap, source->getFormat(),
             false, source, "OMX.qcom.video.decoder.avc", 0);
     if (codec == NULL) { client.disconnect(); if (file) fclose(file); if (moonLib) dlclose(moonLib); RECORD("create failed"); return NO_INIT; }
@@ -316,8 +349,8 @@ Java_org_xperialegacy_remote_RemoteActivity_directOmx(JNIEnv* env, jobject,
     int64_t liveLatencies[1800], firstDelivery=0, lastDelivery=0;
     unsigned liveSamples=0;
     int nextReport=receive ? 3*fps : fps;
-    LatestRenderer worker(trace);
-    const bool asyncRender=renderMode==2 && worker.start();
+    LatestRenderer worker(trace,renderMode==3);
+    const bool asyncRender=(renderMode==2 || renderMode==3) && worker.start();
     while (result == OK && decoded < frames) {
         MediaBuffer* buffer = NULL;
         result = codec->read(&buffer);
@@ -339,7 +372,7 @@ Java_org_xperialegacy_remote_RemoteActivity_directOmx(JNIEnv* env, jobject,
                         layout.eDomain==OMX_PortDomainVideo) {
                     const OMX_VIDEO_PORTDEFINITIONTYPE& v=layout.format.video;
                     if (v.nFrameWidth==static_cast<OMX_U32>(w) && v.nFrameHeight==static_cast<OMX_U32>(h) &&
-                            v.nStride>w && v.nSliceHeight>=static_cast<OMX_U32>(h)) {
+                            v.nStride>=w && v.nSliceHeight>=static_cast<OMX_U32>(h)) {
                         encodedWidth=v.nStride;
                         encodedHeight=v.nSliceHeight;
                     }
@@ -352,9 +385,11 @@ Java_org_xperialegacy_remote_RemoteActivity_directOmx(JNIEnv* env, jobject,
             if (result == INFO_FORMAT_CHANGED) { result = OK; continue; }
         }
         if (result != OK || !buffer) break;
-        if (buffer->range_length()) {
+        const bool picture=buffer->range_length()!=0;
+        int64_t pts=-1;
+        if (picture) {
             ++decoded;
-            int64_t instant=nowUs(), pts=-1;
+            const int64_t instant=nowUs();
             if (!firstOutput) firstOutput=instant;
             buffer->meta_data()->findInt64(kKeyTime, &pts);
             if (pts >= 0) { lastPts=pts; trace->record(pts, &xperia::Frame::output, instant); }
@@ -384,6 +419,7 @@ Java_org_xperialegacy_remote_RemoteActivity_directOmx(JNIEnv* env, jobject,
             } else ++skipped;
         }
         buffer->release();
+        if (picture && pts>=0) tap->outputConsumed(pts);
         ++returned;
         trace->record(lastPts, &xperia::Frame::released, nowUs());
         if (decoded && (decoded==nextReport || decoded==frames)) {
@@ -399,6 +435,7 @@ Java_org_xperialegacy_remote_RemoteActivity_directOmx(JNIEnv* env, jobject,
         renderTotal=worker.total;
     }
     const int64_t finished=nowUs();
+    tap->stopWatchdog();
     renderer.clear();
     status_t stopped = codec->stop();
     codec.clear();
@@ -413,6 +450,7 @@ Java_org_xperialegacy_remote_RemoteActivity_directOmx(JNIEnv* env, jobject,
            (long long)(firstOutput ? finished-firstOutput : 0),measured,(long long)total,
            (long long)worst,(long long)renderTotal,(long long)lastPts);
     trace->report(decoded);
+    tap->reportCredits();
     if (receive) {
         RECORD("live_render rendered=%d render_span_us=%lld",queued,(long long)(lastDelivery-firstDelivery));
         if (liveSamples) {

@@ -152,7 +152,7 @@ class Host:
         apps=self.request("applist",tls=pinned)
         return info, [(app.findtext("AppTitle"),app.findtext("ID")) for app in apps.findall("App")]
 
-    def launch(self,title,bitrate,frames,resolution,slices):
+    def launch(self,title,bitrate,frames,resolution,slices,experiment=None):
         info,apps=self.app_list()
         match=[id for name,id in apps if name==title]
         if len(match)!=1 or not match[0].isdigit():
@@ -172,7 +172,7 @@ class Host:
             raise ValueError("Sunshine no devolvió una URL de sesión válida")
         transfer(dict(host=self.ip,appversion=info.findtext("appversion"),
                       gfeversion=info.findtext("GfeVersion",""),url=url,
-                      bitrate=bitrate,frames=frames,width=width,height=height,slices=slices,
+                      bitrate=bitrate,frames=frames,width=width,height=height,slices=slices,**(experiment or {}),
                       key=__import__("base64").b64encode(key).decode(),
                       iv=__import__("base64").b64encode(iv).decode()))
 
@@ -203,6 +203,11 @@ def main():
     parser.add_argument("--frames",type=int,default=900)
     parser.add_argument("--resolution",choices=("640x360","854x480"),default="640x360")
     parser.add_argument("--slices",type=int,choices=(1,4),default=1)
+    parser.add_argument("--decode-order",action="store_true",help="test Qualcomm decode order on a stream without reordered pictures")
+    parser.add_argument("--minimum-buffers",action="store_true",help="request the minimum output buffer count reported by OMX")
+    parser.add_argument("--render-mode",type=int,choices=(0,1,3),default=0)
+    parser.add_argument("--capture",action="store_true",help="save a private sample of the controlled desktop pattern on the Xperia")
+    parser.add_argument("--credits",type=int,choices=range(4,13),default=0)
     parser.add_argument("--state",type=Path,default=Path.home()/".xperia-remote"/"sunshine")
     args=parser.parse_args()
     if not args.host.is_private or args.host.is_unspecified or args.host.is_link_local:
@@ -217,6 +222,10 @@ def main():
     else:
         if not 120<=args.frames<=1800:
             parser.error("--frames debe estar entre 120 y 1800")
-        host.launch(args.title,args.bitrate,args.frames,args.resolution,args.slices)
+        if args.capture and args.frames>360:
+            parser.error("--capture admite un máximo de 360 AU")
+        host.launch(args.title,args.bitrate,args.frames,args.resolution,args.slices,
+                    dict(decode_order=args.decode_order,minimum_buffers=args.minimum_buffers,
+                         render_mode=args.render_mode,capture=args.capture,credits=args.credits))
 if __name__=="__main__":
     main()

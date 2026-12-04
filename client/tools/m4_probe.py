@@ -24,12 +24,17 @@ def main():
     parser.add_argument("profile", choices=PROFILES)
     parser.add_argument("output", type=Path)
     parser.add_argument("--file", type=Path)
-    parser.add_argument("--render-mode", type=int, choices=(0, 1, 2), default=0)
+    parser.add_argument("--render-mode", type=int, choices=(0, 1, 2, 3), default=0)
     parser.add_argument("--decode-order", action="store_true",
-                        help="Qualcomm decode order for the controlled baseline 480p30 stream")
+                        help="Qualcomm decode order for a controlled stream without reordered pictures")
+    parser.add_argument("--paced", action="store_true", help="replay the file on the nominal frame clock")
+    parser.add_argument("--minimum-buffers", action="store_true")
+    parser.add_argument("--credits", type=int, choices=range(4,13),default=0)
     args = parser.parse_args()
-    if args.decode_order and (args.profile != "480p30" or args.file):
-        parser.error("--decode-order requires the generated 480p30 stream")
+    if args.paced and not args.file:
+        parser.error("--paced requires a local file")
+    if args.decode_order and args.profile not in ("360p30","480p30"):
+        parser.error("--decode-order requires a verified stream without reordered pictures at 30 FPS")
     resolution, fps, _ = PROFILES[args.profile]
     width, height = resolution.split("x")
     count = fps * 4
@@ -38,6 +43,8 @@ def main():
         raise SystemExit("Prueba omitida: batería a 45 °C o más")
     log = {"profile": args.profile, "mode": "file" if args.file else "wifi",
            "render_mode": args.render_mode, "decode_order": args.decode_order,
+           "paced": args.paced, "minimum_buffers": args.minimum_buffers,
+           "credits": args.credits,
            "temperature_before_tenths_c": before, "samples": [], "server": []}
     host = None
     server = None
@@ -99,12 +106,13 @@ def main():
                 handler_thread = threading.Thread(target=server.serve_forever, daemon=True)
                 handler_thread.start()
                 source = f"http://{host}:{server.server_port}/avc"
-            shell("am force-stop org.xperialegacy.remote")
             launch = shell(f"am start -W -f 0x34000000 -d xperia://m4/{time.monotonic_ns()} "
                            "-n org.xperialegacy.remote/.RemoteActivity "
                            f"--es direct {source} --ei width {width} --ei height {height} "
                            f"--ei fps {fps} --ei frames {count} --ei render_mode {args.render_mode}"
-                           f" --ez decode_order {'true' if args.decode_order else 'false'}")
+                           f" --ez decode_order {'true' if args.decode_order else 'false'}"
+                           f" --ez pace_file {'true' if args.paced else 'false'}"
+                           f" --ez minimum_buffers {'true' if args.minimum_buffers else 'false'} --ei credits {args.credits}")
             log["launch"] = launch.replace(host, "[Mac]") if host else launch
             start = time.monotonic()
             for due in (1, 2, 3, 4, 5, 7, 9, 12):
