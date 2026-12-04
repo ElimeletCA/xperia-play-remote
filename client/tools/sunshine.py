@@ -198,7 +198,7 @@ CUSTOM_DEFAULTS = dict(resolution="640x360", bitrate=2000, frames=900, slices=1,
                        decode_order=False, minimum_buffers=False, render_mode=0, capture=False, credits=0)
 NATIVE_PROFILE = dict(resolution="854x480", bitrate=4000, frames=1800, slices=4)
 PROFILES = {
-    "production": {**NATIVE_PROFILE, "decode_order": True, "minimum_buffers": True, "credits": 4},
+    "production": {**NATIVE_PROFILE, "frames": 0, "decode_order": True, "minimum_buffers": True, "credits": 4},
     "stable": NATIVE_PROFILE,
 }
 
@@ -241,7 +241,7 @@ def main():
     else:
         settings={**CUSTOM_DEFAULTS,**(PROFILES[args.profile] if args.profile else overrides)}
         frames=settings.pop("frames")
-        if not 120<=frames<=1800:
+        if args.frames is not None and not 120<=frames<=1800:
             parser.error("--frames debe estar entre 120 y 1800")
         if args.session_minutes:
             frames=args.session_minutes*60*30

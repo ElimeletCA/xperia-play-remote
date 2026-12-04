@@ -302,7 +302,7 @@ public final class RemoteActivity extends NativeActivity implements SurfaceHolde
                     input.readFully(payload);
                     final JSONObject setup = new JSONObject(new String(payload, "UTF-8"));
                     final int frames = setup.optInt("frames", 900);
-                    if (frames < 120 || (frames > 1800 && frames != 9000 && frames != 27000 && frames != 54000)) return;
+                    if (frames != 0 && (frames < 120 || (frames > 1800 && frames != 9000 && frames != 27000 && frames != 54000))) return;
                     final int width = setup.optInt("width", 640);
                     final int height = setup.optInt("height", 360);
                     if (!((width == 640 && height == 360) || (width == 854 && height == 480))) return;
@@ -341,7 +341,7 @@ public final class RemoteActivity extends NativeActivity implements SurfaceHolde
             ? getIntent().getBooleanExtra("minimum_buffers",false) : setup.optBoolean("minimum_buffers"));
         final boolean paced = setup==null && getIntent().getBooleanExtra("pace_file",false);
         final int credits = setup==null ? getIntent().getIntExtra("credits",0) : setup.optInt("credits",0);
-        final boolean extended = setup != null && frames>1800;
+        final boolean extended = setup != null && (frames==0 || frames>1800);
         extendedSession = extended;
         extendedStopRequested = false;
         hidden = true;
@@ -370,7 +370,7 @@ public final class RemoteActivity extends NativeActivity implements SurfaceHolde
                         if (extended && extendedStopRequested) requestSunshineStop();
                     }
                     String capturePath = null;
-                    if (session && setup.optBoolean("capture") && frames<=360) {
+                    if (session && setup.optBoolean("capture") && frames>=120 && frames<=360) {
                         java.io.File capture=java.io.File.createTempFile("m7-",".h264",getCacheDir());
                         capturePath=capture.getAbsolutePath();
                         trace("capture_file="+capture.getName());

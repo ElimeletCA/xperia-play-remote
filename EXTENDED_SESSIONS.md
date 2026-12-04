@@ -1,5 +1,8 @@
 # Extended-session validation plan
 
+On main, production has no frame budget. Android Back ends the session. The timed options below retain explicit diagnostic budgets, and the stable profile retains its short default.
+
+
 The `v0.1.0-beta` tag and its APK remain limited to 1,800 access units. The limit is a client diagnostic budget. The launch tool sends the budget to Android, the native source counts submitted units and signals end of stream at the limit, then drains and closes the OMX and Sunshine session. The provisioning helper finishes immediately after handing off configuration and the host has no 1,800-unit requirement.
 
 Main adds an explicit `--session-minutes 5|15|30` option for named profiles. It changes only the frame budget to 9,000, 27,000, or 54,000 units. The validated production settings and the default short budget stay the same. These are approximate wall-clock durations at a continuous 30 FPS. Use Android Back to end an extended session early. If the host is idling and sends fewer pictures, the session can run longer than its nominal duration.

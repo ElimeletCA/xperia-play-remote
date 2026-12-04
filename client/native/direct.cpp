@@ -93,7 +93,7 @@ public:
                  ReceiveUnit receive, FinishInput finish, FILE* capture, bool paced)
         : received(0), submitted(0), inputReturned(0), mFile(file), mFormat(new MetaData),
           mSize(0), mHaveNextAud(false), mEof(false), mActive(false), mFps(fps), mMax(maxFrames), mTrace(trace),
-          mReceive(receive), mFinish(finish), mSourcePts(0), mAssembledAt(0), mPreviousPts(-1),
+          mReceive(receive), mFinish(finish), mSourcePts(0), mAssembledAt(0), mPreviousPts(-1), mReceiveFailed(false),
           mCapture(capture), mPaced(paced), mStartUs(0) {
         pthread_mutex_init(&mTimestamps, NULL);
         memset(mPts, 0, sizeof(mPts));
@@ -137,8 +137,8 @@ public:
     sp<MetaData> getFormat() { return mFormat; }
     status_t read(MediaBuffer** out, const ReadOptions* = NULL) {
         *out = NULL;
-        if (!mActive || submitted >= mMax) return ERROR_END_OF_STREAM;
-        if (!mSize && !readUnit()) return mFile && ferror(mFile) ? ERROR_IO : ERROR_END_OF_STREAM;
+        if (!mActive || (mMax > 0 && submitted >= mMax)) return ERROR_END_OF_STREAM;
+        if (!mSize && !readUnit()) return (mReceiveFailed || (mFile && ferror(mFile))) ? ERROR_IO : ERROR_END_OF_STREAM;
         const unsigned period3=mFps==30 ? 100000u : 50000u;
         const unsigned index=static_cast<unsigned>(submitted);
         const int64_t indexPts=(index/3)*period3+(index%3)*period3/3;
@@ -199,7 +199,7 @@ private:
     bool readUnit() {
         if (mReceive) {
             int n=mReceive(mUnit,sizeof(mUnit),&mSourcePts,&mAssembledAt);
-            if (n<=0) return false;
+            if (n<=0) { mReceiveFailed=n<0; return false; }
             mSize=n;
             __sync_add_and_fetch(&received,1);
             return true;
@@ -243,6 +243,7 @@ private:
     FinishInput mFinish;
     uint64_t mSourcePts, mAssembledAt;
     int64_t mPreviousPts;
+    bool mReceiveFailed;
     FILE* mCapture;
     bool mPaced;
     int64_t mStartUs;
@@ -319,12 +320,12 @@ extern "C" JNIEXPORT jint JNICALL
 Java_org_xperialegacy_remote_RemoteActivity_directOmx(JNIEnv* env, jobject,
         jobject surfaceObject, jstring uri, jint width, jint height, jint fps, jint frames, jint renderMode,
         jboolean decodeOrder, jstring capturePath, jboolean paced, jboolean minimumBuffers,jint credits) {
-    if (width <= 0 || height <= 0 || (fps != 30 && fps != 60) || frames <= 0 ||
+    if (width <= 0 || height <= 0 || (fps != 30 && fps != 60) || frames < 0 ||
         (frames > 1800 && frames != 9000 && frames != 27000 && frames != 54000))
         return BAD_VALUE;
     const char* path = env->GetStringUTFChars(uri, NULL);
     const bool moon = !strcmp(path,"sunshine://session");
-    if (!moon && frames>1800) {
+    if (!moon && (frames==0 || frames>1800)) {
         env->ReleaseStringUTFChars(uri,path);
         return BAD_VALUE;
     }
@@ -368,7 +369,7 @@ Java_org_xperialegacy_remote_RemoteActivity_directOmx(JNIEnv* env, jobject,
     int nextReport=receive ? 3*fps : fps;
     LatestRenderer worker(trace,renderMode==3);
     const bool asyncRender=(renderMode==2 || renderMode==3) && worker.start();
-    while (result == OK && decoded < frames) {
+    while (result == OK && (frames==0 || decoded < frames)) {
         MediaBuffer* buffer = NULL;
         result = codec->read(&buffer);
         if (result == INFO_FORMAT_CHANGED || (result == OK && renderer == NULL && !renderFailures && renderMode != 1)) {
@@ -430,9 +431,9 @@ Java_org_xperialegacy_remote_RemoteActivity_directOmx(JNIEnv* env, jobject,
                 if (!firstDelivery) firstDelivery=lastDelivery;
                 renderTotal+=lastDelivery-renderStart;
                 trace->record(pts, &xperia::Frame::rendered, lastDelivery);
-                if (receive && at && lastDelivery>=at && decoded>30 && decoded<=frames-30) {
+                if (receive && at && lastDelivery>=at && decoded>30 && (frames==0 || decoded<=frames-30)) {
                     liveLatencies[liveSamples++]=lastDelivery-at;
-                    if (frames>1800 && liveSamples==900) {
+                    if ((frames==0 || frames>1800) && liveSamples==900) {
                         reportLatency(liveLatencies,liveSamples,"live_latency_window",decoded);
                         liveSamples=0;
                     }
@@ -475,7 +476,7 @@ Java_org_xperialegacy_remote_RemoteActivity_directOmx(JNIEnv* env, jobject,
     tap->reportCredits();
     if (receive) {
         RECORD("live_render rendered=%d render_span_us=%lld",queued,(long long)(lastDelivery-firstDelivery));
-        reportLatency(liveLatencies,liveSamples,frames>1800 ? "live_latency_window" : "live_latency",decoded);
+        reportLatency(liveLatencies,liveSamples,(frames==0 || frames>1800) ? "live_latency_window" : "live_latency",decoded);
     }
     return decoded;
 }
