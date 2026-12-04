@@ -209,6 +209,8 @@ def main():
     parser.add_argument("command",choices=("pair","list","launch"))
     parser.add_argument("--title",default="Desktop")
     parser.add_argument("--profile",choices=PROFILES,help="use the validated native-resolution profile or its stable fallback")
+    parser.add_argument("--session-minutes",type=int,choices=(5,15,30),
+                        help="opt in to an extended session with a named profile")
     parser.add_argument("--bitrate",type=int,choices=(1000,1500,2000,3000,4000,5000))
     parser.add_argument("--frames",type=int)
     parser.add_argument("--resolution",choices=("640x360","854x480"))
@@ -223,10 +225,12 @@ def main():
     if not args.host.is_private or args.host.is_unspecified or args.host.is_link_local:
         parser.error("Utiliza la IP privada de la laptop en la LAN")
     overrides={name:getattr(args,name) for name in CUSTOM_DEFAULTS if getattr(args,name) is not None}
-    if args.command!="launch" and (args.profile or overrides):
+    if args.command!="launch" and (args.profile or overrides or args.session_minutes):
         parser.error("Las opciones de vídeo solo se aplican a launch")
     if args.profile and overrides:
         parser.error("Para cambiar parámetros de vídeo, ejecuta launch sin --profile")
+    if args.session_minutes and not args.profile:
+        parser.error("--session-minutes requiere --profile production o stable")
     host=Host(str(args.host),args.state)
     if args.command=="pair":
         host.pair()
@@ -239,6 +243,8 @@ def main():
         frames=settings.pop("frames")
         if not 120<=frames<=1800:
             parser.error("--frames debe estar entre 120 y 1800")
+        if args.session_minutes:
+            frames=args.session_minutes*60*30
         if settings["capture"] and frames>360:
             parser.error("--capture admite un máximo de 360 AU")
         host.launch(args.title,settings.pop("bitrate"),frames,settings.pop("resolution"),

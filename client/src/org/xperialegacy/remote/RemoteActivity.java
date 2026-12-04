@@ -30,8 +30,11 @@ public final class RemoteActivity extends NativeActivity implements SurfaceHolde
     private native int openSunshine(String host, String version, String gfe, String rtsp, byte[] key, byte[] iv,
         int bitrate, int width, int height, int slices);
     private native void closeSunshine();
+    private native void requestSunshineStop();
     private native void sunshinePad(int buttons, int lt, int rt, int lx, int ly, int rx, int ry);
     private JSONObject sunshine;
+    private boolean extendedSession;
+    private volatile boolean extendedStopRequested;
     private android.media.AudioTrack sunshineAudio;
 
     private void startSunshineAudio() {
@@ -195,6 +198,7 @@ public final class RemoteActivity extends NativeActivity implements SurfaceHolde
     @Override public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) { }
     @Override public void surfaceDestroyed(SurfaceHolder holder) {
         surface = null;
+        stopExtendedSession();
         release();
     }
 
@@ -298,7 +302,7 @@ public final class RemoteActivity extends NativeActivity implements SurfaceHolde
                     input.readFully(payload);
                     final JSONObject setup = new JSONObject(new String(payload, "UTF-8"));
                     final int frames = setup.optInt("frames", 900);
-                    if (frames < 120 || frames > 1800) return;
+                    if (frames < 120 || (frames > 1800 && frames != 9000 && frames != 27000 && frames != 54000)) return;
                     final int width = setup.optInt("width", 640);
                     final int height = setup.optInt("height", 360);
                     if (!((width == 640 && height == 360) || (width == 854 && height == 480))) return;
@@ -337,6 +341,9 @@ public final class RemoteActivity extends NativeActivity implements SurfaceHolde
             ? getIntent().getBooleanExtra("minimum_buffers",false) : setup.optBoolean("minimum_buffers"));
         final boolean paced = setup==null && getIntent().getBooleanExtra("pace_file",false);
         final int credits = setup==null ? getIntent().getIntExtra("credits",0) : setup.optInt("credits",0);
+        final boolean extended = setup != null && frames>1800;
+        extendedSession = extended;
+        extendedStopRequested = false;
         hidden = true;
         draw();
         directWorker = new Thread(new Runnable() {
@@ -360,6 +367,7 @@ public final class RemoteActivity extends NativeActivity implements SurfaceHolde
                         trace("sunshine native_start=" + status);
                         if (status != 0) return;
                         session = true;
+                        if (extended && extendedStopRequested) requestSunshineStop();
                     }
                     String capturePath = null;
                     if (session && setup.optBoolean("capture") && frames<=360) {
@@ -372,7 +380,7 @@ public final class RemoteActivity extends NativeActivity implements SurfaceHolde
                     runOnUiThread(new Runnable() {
                         public void run() {
                             hidden = false;
-                            state = "OMX: " + decoded + " cuadros";
+                            state = extended && extendedStopRequested ? "Sesión detenida" : "OMX: " + decoded + " cuadros";
                             draw();
                         }
                     });
@@ -401,7 +409,15 @@ public final class RemoteActivity extends NativeActivity implements SurfaceHolde
         }
     }
 
+    private void stopExtendedSession() {
+        if (extendedSession && directWorker != null && directWorker.isAlive()) {
+            extendedStopRequested = true;
+            try { requestSunshineStop(); } catch (UnsatisfiedLinkError ignored) { }
+        }
+    }
+
     @Override protected void onPause() {
+        stopExtendedSession();
         super.onPause();
         release();
     }
@@ -429,6 +445,11 @@ public final class RemoteActivity extends NativeActivity implements SurfaceHolde
     }
 
     private boolean handleKey(int key, int scan, int action, int repeat) {
+        if (extendedSession && directWorker != null && directWorker.isAlive()
+                && key == KeyEvent.KEYCODE_BACK && scan != 305) {
+            if (action == KeyEvent.ACTION_DOWN) stopExtendedSession();
+            return true;
+        }
         if (sunshine != null && directWorker != null && directWorker.isAlive()) {
             int bit = controllerBit(key, scan);
             if (bit != 0) {

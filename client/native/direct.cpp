@@ -36,6 +36,16 @@ static int compareTime(const void* lhs, const void* rhs) {
     return (a>b)-(a<b);
 }
 
+static void reportLatency(int64_t* samples,unsigned count,const char* label,int frames) {
+    if (!count) return;
+    qsort(samples,count,sizeof(*samples),compareTime);
+    double sum=0;
+    for (unsigned i=0;i<count;++i) sum+=static_cast<int>(samples[i]);
+    RECORD("%s origin=assembled_au target=render_return through_frame=%d samples=%u min_us=%lld median_us=%lld p95_us=%lld max_us=%lld mean_us=%lld",
+        label,frames,count,(long long)samples[0],(long long)((samples[(count-1)/2]+samples[count/2])/2),
+        (long long)samples[(95*count+99)/100-1],(long long)samples[count-1],(long long)static_cast<int>(sum/count));
+}
+
 #include "omx_trace.h"
 
 // This diagnostic endpoint serves HTTP/1.0 Annex B with AUDs and no chunking.
@@ -129,7 +139,9 @@ public:
         *out = NULL;
         if (!mActive || submitted >= mMax) return ERROR_END_OF_STREAM;
         if (!mSize && !readUnit()) return mFile && ferror(mFile) ? ERROR_IO : ERROR_END_OF_STREAM;
-        const int64_t indexPts=mFps==30 ? submitted*100000u/3u : submitted*50000u/3u;
+        const unsigned period3=mFps==30 ? 100000u : 50000u;
+        const unsigned index=static_cast<unsigned>(submitted);
+        const int64_t indexPts=(index/3)*period3+(index%3)*period3/3;
         if (mPaced) {
             int64_t delay=mStartUs+indexPts-nowUs();
             if (delay>0) usleep(static_cast<useconds_t>(delay));
@@ -307,10 +319,15 @@ extern "C" JNIEXPORT jint JNICALL
 Java_org_xperialegacy_remote_RemoteActivity_directOmx(JNIEnv* env, jobject,
         jobject surfaceObject, jstring uri, jint width, jint height, jint fps, jint frames, jint renderMode,
         jboolean decodeOrder, jstring capturePath, jboolean paced, jboolean minimumBuffers,jint credits) {
-    if (width <= 0 || height <= 0 || (fps != 30 && fps != 60) || frames <= 0 || frames > 1800)
+    if (width <= 0 || height <= 0 || (fps != 30 && fps != 60) || frames <= 0 ||
+        (frames > 1800 && frames != 9000 && frames != 27000 && frames != 54000))
         return BAD_VALUE;
     const char* path = env->GetStringUTFChars(uri, NULL);
     const bool moon = !strcmp(path,"sunshine://session");
+    if (!moon && frames>1800) {
+        env->ReleaseStringUTFChars(uri,path);
+        return BAD_VALUE;
+    }
     void* moonLib=moon ? dlopen("libxperiamoonlight.so",0) : NULL;
     ReceiveUnit receive=moonLib ? (ReceiveUnit)dlsym(moonLib,"xperiaReceiveUnit") : NULL;
     FinishInput finish=moonLib ? (FinishInput)dlsym(moonLib,"xperiaFinishInput") : NULL;
@@ -413,8 +430,13 @@ Java_org_xperialegacy_remote_RemoteActivity_directOmx(JNIEnv* env, jobject,
                 if (!firstDelivery) firstDelivery=lastDelivery;
                 renderTotal+=lastDelivery-renderStart;
                 trace->record(pts, &xperia::Frame::rendered, lastDelivery);
-                if (receive && at && lastDelivery>=at && decoded>30 && decoded<=frames-30)
+                if (receive && at && lastDelivery>=at && decoded>30 && decoded<=frames-30) {
                     liveLatencies[liveSamples++]=lastDelivery-at;
+                    if (frames>1800 && liveSamples==900) {
+                        reportLatency(liveLatencies,liveSamples,"live_latency_window",decoded);
+                        liveSamples=0;
+                    }
+                }
                 ++queued;
             } else ++skipped;
         }
@@ -453,16 +475,7 @@ Java_org_xperialegacy_remote_RemoteActivity_directOmx(JNIEnv* env, jobject,
     tap->reportCredits();
     if (receive) {
         RECORD("live_render rendered=%d render_span_us=%lld",queued,(long long)(lastDelivery-firstDelivery));
-        if (liveSamples) {
-            qsort(liveLatencies,liveSamples,sizeof(int64_t),compareTime);
-            double sum=0;
-            for (unsigned i=0;i<liveSamples;++i) sum+=static_cast<int>(liveLatencies[i]);
-            RECORD("live_latency origin=assembled_au target=render_return samples=%u min_us=%lld median_us=%lld p95_us=%lld max_us=%lld mean_us=%lld",
-                liveSamples,(long long)liveLatencies[0],
-                (long long)((liveLatencies[(liveSamples-1)/2]+liveLatencies[liveSamples/2])/2),
-                (long long)liveLatencies[(95*liveSamples+99)/100-1],(long long)liveLatencies[liveSamples-1],
-                (long long)static_cast<int>(sum/liveSamples));
-        }
+        reportLatency(liveLatencies,liveSamples,frames>1800 ? "live_latency_window" : "live_latency",decoded);
     }
     return decoded;
 }

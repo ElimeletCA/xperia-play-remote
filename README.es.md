@@ -38,7 +38,7 @@ El usuario jugó Microsoft Edge Surf en el Xperia por Sunshine y aprobó la imag
 
 ## Limitaciones y próximos pasos
 
-La beta termina después de **unas 1.800 unidades de vídeo**, cerca de un minuto con movimiento continuo. Quedan por probar sesiones prolongadas, AMD AMF y Forza Horizon 5. Los siguientes pasos son sesiones instrumentadas de 5, 15 y 30 minutos y validación por modelo, incluida la prueba posterior con AMD.
+La beta termina después de **unas 1.800 unidades de vídeo**, cerca de un minuto con movimiento continuo. Quedan por probar sesiones prolongadas, AMD AMF y Forza Horizon 5. Los siguientes pasos son [sesiones instrumentadas de 5, 15 y 30 minutos](EXTENDED_SESSIONS.md) y validación por modelo, incluida la prueba posterior con AMD.
 
 ## Seguridad y contribuciones
 

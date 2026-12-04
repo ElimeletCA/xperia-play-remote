@@ -244,12 +244,12 @@ int xperiaReceiveUnit(void *buffer, unsigned capacity, uint64_t *pts, uint64_t *
     clock_gettime(CLOCK_REALTIME,&limit);
     limit.tv_sec+=8;
     pthread_mutex_lock(&lock);
-    while (!closed && count == 0)
+    while (!closed && !draining && count == 0)
         if (pthread_cond_timedwait(&available,&lock,&limit) == ETIMEDOUT) {
             pthread_mutex_unlock(&lock);
             return -1;
         }
-    if (closed || !count) { pthread_mutex_unlock(&lock); return 0; }
+    if (closed || draining || !count) { pthread_mutex_unlock(&lock); return 0; }
     struct access_unit *unit=&units[head];
     unsigned len=unit->length;
     if (len > capacity) { pthread_mutex_unlock(&lock); return -1; }
@@ -394,6 +394,15 @@ JNIEXPORT void JNICALL Java_org_xperialegacy_remote_RemoteActivity_closeSunshine
         fecAttemptsFailed,coreIdrRequests,appIdrResponses);
     active=0;
     memset(&config,0,sizeof(config));
+}
+
+JNIEXPORT void JNICALL Java_org_xperialegacy_remote_RemoteActivity_requestSunshineStop(
+        JNIEnv *env,jobject activity) {
+    pthread_mutex_lock(&lock);
+    draining=1;
+    count=0;
+    pthread_cond_broadcast(&available);
+    pthread_mutex_unlock(&lock);
 }
 
 JNIEXPORT void JNICALL Java_org_xperialegacy_remote_RemoteActivity_sunshinePad(

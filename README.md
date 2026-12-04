@@ -38,7 +38,7 @@ The owner played Microsoft Edge Surf with the Xperia controls over Sunshine and 
 
 ## Known limitations and roadmap
 
-The beta ends after about **1,800 video units**, roughly one minute with continuous motion. Longer play sessions are pending. Forza Horizon 5 and streaming through AMD AMF are unverified. The next steps are instrumented 5-, 15-, and 30-minute sessions, then validation on the AMD host and on additional Xperia Play variants with per-model evidence.
+The beta ends after about **1,800 video units**, roughly one minute with continuous motion. Longer play sessions are pending. Forza Horizon 5 and streaming through AMD AMF are unverified. The next steps are [instrumented 5-, 15-, and 30-minute sessions](EXTENDED_SESSIONS.md), then validation on the AMD host and on additional Xperia Play variants with per-model evidence.
 
 ## Security and contributing
 
